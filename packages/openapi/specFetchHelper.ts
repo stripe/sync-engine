@@ -39,15 +39,20 @@ export async function resolveOpenApiSpec(
   }
 
   // If the requested version matches what's bundled, serve from the filesystem
-  // without any network calls or caching overhead.
+  // without any network calls or caching overhead. When running inside a
+  // single-file bundle (e.g. Supabase Edge Functions / Deno), the sibling oas/
+  // file may not exist on disk — fall through to cache / CDN / GitHub instead.
   if (extractDatePart(apiVersion) === extractDatePart(BUNDLED_API_VERSION)) {
     const bundledPath = fileURLToPath(new URL(`./oas/${BUNDLED_API_VERSION}.json`, import.meta.url))
-    const spec = cleanOpenApiSpec(await readSpecFromPath(bundledPath))
-    return {
-      apiVersion,
-      spec,
-      source: 'bundled',
-      cachePath: bundledPath,
+    const bundledSpec = await tryReadCachedSpec(bundledPath)
+    if (bundledSpec) {
+      const spec = cleanOpenApiSpec(bundledSpec)
+      return {
+        apiVersion,
+        spec,
+        source: 'bundled',
+        cachePath: bundledPath,
+      }
     }
   }
 

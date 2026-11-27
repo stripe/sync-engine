@@ -1,10 +1,12 @@
 import { Readable } from 'node:stream'
 import { defineCommand } from 'citty'
+import { runWithLogContext } from '@stripe/sync-logger'
 import { createCliFromSpec } from '@stripe/sync-ts-cli/openapi'
 import type { ConnectorResolver } from '../lib/index.js'
 import { startApiServer } from '../api/server.js'
 import { createApp } from '../api/app.js'
 import { createSyncCmd } from './sync.js'
+import { createSupabaseCmd } from './supabase.js'
 import { createResolverFromFlags } from './resolver-flags.js'
 
 /** Connector discovery flags shared by all commands (serve + one-shot). */
@@ -44,7 +46,9 @@ function createServeCmd(resolverPromise: Promise<ConnectorResolver>) {
 
 async function buildApiCmd(appPromise: ReturnType<typeof createApp>) {
   const app = await appPromise
-  const openapiResponse = await Promise.resolve(app.request('/openapi.json'))
+  const openapiResponse = await runWithLogContext({ suppressProtocolStdout: true }, () =>
+    Promise.resolve(app.request('/openapi.json'))
+  )
   const spec = await openapiResponse.json()
 
   // Remap verbose spec tags to CLI-friendly group names
@@ -87,6 +91,7 @@ export async function createProgram() {
     subCommands: {
       serve: createServeCmd(resolverPromise),
       sync: createSyncCmd(resolverPromise),
+      supabase: createSupabaseCmd(),
       api: await buildApiCmd(appPromise),
     },
   })

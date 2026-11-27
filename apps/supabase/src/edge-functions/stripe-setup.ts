@@ -9,6 +9,7 @@
 import { runMigrationsFromContent, migrations } from '@stripe/sync-state-postgres'
 import Stripe from 'npm:stripe'
 import pg from 'npm:pg@8'
+import { buildSupabasePoolConfig, normalizeSupabaseDbUrl } from '../supabaseDbUrl.js'
 
 // ---------------------------------------------------------------------------
 // Helpers (inlined — edge functions must be self-contained)
@@ -164,10 +165,11 @@ async function handleSetupPost(req: Request): Promise<Response> {
 
   let pool: pg.Pool | null = null
   try {
-    const dbUrl = Deno.env.get('SUPABASE_DB_URL')
-    if (!dbUrl) {
+    const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
+    if (!rawDbUrl) {
       throw new Error('SUPABASE_DB_URL environment variable is not set')
     }
+    const dbUrl = normalizeSupabaseDbUrl(rawDbUrl)
 
     const schemaName = Deno.env.get('SYNC_SCHEMA_NAME') ?? 'stripe'
     const syncTablesSchemaName = Deno.env.get('SYNC_TABLES_SCHEMA_NAME') ?? schemaName
@@ -182,7 +184,7 @@ async function handleSetupPost(req: Request): Promise<Response> {
       migrations
     )
 
-    pool = new pg.Pool({ connectionString: dbUrl, max: 2 })
+    pool = new pg.Pool(buildSupabasePoolConfig(dbUrl, 2))
 
     // Release any stale advisory locks from previous timeouts
     await pool.query('SELECT pg_advisory_unlock_all()')
@@ -275,12 +277,12 @@ async function handleSetupPost(req: Request): Promise<Response> {
 // ---------------------------------------------------------------------------
 
 async function handleSetupGet(_req: Request): Promise<Response> {
-  const dbUrl = Deno.env.get('SUPABASE_DB_URL')
-  if (!dbUrl) {
+  const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
+  if (!rawDbUrl) {
     return jsonResponse({ error: 'SUPABASE_DB_URL not set' }, 500)
   }
 
-  const pool = new pg.Pool({ connectionString: dbUrl, max: 1 })
+  const pool = new pg.Pool(buildSupabasePoolConfig(rawDbUrl, 1))
 
   try {
     const schemaName = Deno.env.get('SYNC_SCHEMA_NAME') ?? 'stripe'
@@ -355,8 +357,8 @@ async function handleSetupDelete(req: Request): Promise<Response> {
 
   let pool: pg.Pool | null = null
   try {
-    const dbUrl = Deno.env.get('SUPABASE_DB_URL')
-    if (!dbUrl) {
+    const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
+    if (!rawDbUrl) {
       throw new Error('SUPABASE_DB_URL environment variable is not set')
     }
 
@@ -368,7 +370,7 @@ async function handleSetupDelete(req: Request): Promise<Response> {
     const schemaName = Deno.env.get('SYNC_SCHEMA_NAME') ?? 'stripe'
     const syncTablesSchemaName = Deno.env.get('SYNC_TABLES_SCHEMA_NAME') ?? schemaName
 
-    pool = new pg.Pool({ connectionString: dbUrl, max: 2 })
+    pool = new pg.Pool(buildSupabasePoolConfig(rawDbUrl, 2))
     const stripe = new Stripe(stripeKey)
 
     // Step 1: Delete all managed webhooks via Stripe SDK

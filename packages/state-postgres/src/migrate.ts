@@ -5,6 +5,7 @@ import { createLogger } from '@stripe/sync-logger'
 import {
   sql,
   sslConfigFromConnectionString,
+  stripSslParams,
   withPgConnectProxy,
   withQueryLogging,
 } from '@stripe/sync-util-postgres'
@@ -184,7 +185,7 @@ async function runMigrationsWithContent(
   const client = withQueryLogging(
     new Client(
       withPgConnectProxy({
-        connectionString: config.databaseUrl,
+        connectionString: stripSslParams(config.databaseUrl),
         ssl: config.ssl ?? sslConfigFromConnectionString(config.databaseUrl),
         connectionTimeoutMillis: 10_000,
       })

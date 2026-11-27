@@ -23,7 +23,6 @@
   ],
   "dependencies": {
     "@stripe/sync-protocol": "workspace:*",
-    "@stripe/sync-engine": "workspace:*",
     "@stripe/sync-source-stripe": "workspace:*",
     "@stripe/sync-destination-postgres": "workspace:*",
     "@stripe/sync-state-postgres": "workspace:*",

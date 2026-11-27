@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveOpenApiSpec } from '../specFetchHelper'
+import { BUNDLED_API_VERSION, resolveOpenApiSpec } from '../specFetchHelper'
 import { minimalStripeOpenApiSpec } from './fixtures/minimalSpec'
 
 async function createTempDir(prefix: string): Promise<string> {
@@ -131,6 +131,40 @@ describe('resolveOpenApiSpec', () => {
       )
     ).rejects.toThrow(/components|schemas/i)
     await fs.rm(tempDir, { recursive: true, force: true })
+  })
+
+  it('falls back to cache/CDN/GitHub when bundled oas file is missing on disk', async () => {
+    const tempDir = await createTempDir('openapi-bundled-missing')
+    const realReadFile = fs.readFile.bind(fs)
+    const readFileSpy = vi.spyOn(fs, 'readFile').mockImplementation(((
+      filePath: Parameters<typeof fs.readFile>[0],
+      options?: Parameters<typeof fs.readFile>[1]
+    ) => {
+      if (String(filePath).includes(`/oas/${BUNDLED_API_VERSION}.json`)) {
+        return Promise.reject(Object.assign(new Error('path not found'), { code: 'ENOENT' }))
+      }
+      return realReadFile(filePath, options as BufferEncoding)
+    }) as typeof fs.readFile)
+
+    const fetchMock = makeFetchMock((url) => {
+      if (url.includes('/commits')) {
+        return new Response(JSON.stringify([{ sha: 'bundledfallback123' }]), { status: 200 })
+      }
+      return new Response(JSON.stringify(minimalStripeOpenApiSpec), { status: 200 })
+    })
+
+    try {
+      const result = await resolveOpenApiSpec(
+        { apiVersion: BUNDLED_API_VERSION, cacheDir: tempDir },
+        fetchMock
+      )
+      expect(result.source).toBe('github')
+      expect(result.commitSha).toBe('bundledfallback123')
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    } finally {
+      readFileSpy.mockRestore()
+      await fs.rm(tempDir, { recursive: true, force: true })
+    }
   })
 
   it('fails fast when GitHub resolution fails and no explicit spec path is set', async () => {

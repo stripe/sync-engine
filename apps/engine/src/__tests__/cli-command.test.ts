@@ -84,6 +84,7 @@ describe('engine command wiring', () => {
     expect(app.fetch).toHaveBeenCalledOnce()
 
     expect(program.subCommands?.api).toBeDefined()
+    expect(program.subCommands?.supabase).toBeDefined()
     expect(createSyncCmd).toHaveBeenCalledOnce()
     expect(startApiServer).not.toHaveBeenCalled()
   })

@@ -1,5 +1,10 @@
 import { SupabaseManagementAPI } from 'supabase-management-js'
-import { setupFunctionCode, webhookFunctionCode, syncFunctionCode } from './edge-function-code.js'
+import {
+  setupFunctionCode,
+  webhookFunctionCode,
+  syncFunctionCode,
+  bundledOpenApiSpec,
+} from './edge-function-code.js'
 import pkg from '../package.json' with { type: 'json' }
 import { parseSchemaComment, StripeSchemaComment } from './schemaComment.js'
 
@@ -39,18 +44,31 @@ export class SupabaseSetupClient {
   /**
    * Deploy an Edge Function
    */
-  async deployFunction(name: string, code: string, verifyJwt = false): Promise<void> {
+  async deployFunction(
+    name: string,
+    code: string,
+    verifyJwt = false,
+    staticFiles?: Array<{ path: string; content: string; type?: string }>
+  ): Promise<void> {
+    const files: File[] = [new File([code], 'index.ts', { type: 'application/typescript' })]
+    const staticPatterns: string[] = []
+    if (staticFiles?.length) {
+      for (const sf of staticFiles) {
+        files.push(new File([sf.content], sf.path, { type: sf.type ?? 'application/octet-stream' }))
+        staticPatterns.push(sf.path)
+      }
+    }
+
     // Create or update function
     await this.api.deployAFunction(
       this.projectRef,
       {
-        file: [
-          new File([code], 'index.ts', { type: 'application/typescript' }),
-        ] as unknown as string[],
+        file: files as unknown as string[],
         metadata: {
           entrypoint_path: 'index.ts',
           verify_jwt: verifyJwt,
           name,
+          ...(staticPatterns.length > 0 ? { static_patterns: staticPatterns } : {}),
         },
       },
       {
@@ -456,9 +474,16 @@ export class SupabaseSetupClient {
       const versionedSetup = this.injectPackageVersion(setupFunctionCode, version)
       const versionedWebhook = this.injectPackageVersion(webhookFunctionCode, version)
       const versionedSync = this.injectPackageVersion(syncFunctionCode, version)
+      const openApiStaticFiles = [
+        {
+          path: `oas/${bundledOpenApiSpec.apiVersion}.json`,
+          content: bundledOpenApiSpec.json,
+          type: 'application/json',
+        },
+      ]
       await this.deployFunction('stripe-setup', versionedSetup, false)
-      await this.deployFunction('stripe-webhook', versionedWebhook, false)
-      await this.deployFunction('stripe-worker', versionedSync, false)
+      await this.deployFunction('stripe-webhook', versionedWebhook, false, openApiStaticFiles)
+      await this.deployFunction('stripe-worker', versionedSync, false, openApiStaticFiles)
 
       // Run setup (migrations + webhook creation)
       const setupResult = await this.invokeFunction('stripe-setup', 'POST', this.accessToken)

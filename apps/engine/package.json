@@ -60,6 +60,7 @@
     "@stripe/sync-source-postgres": "workspace:*",
     "@stripe/sync-source-stripe": "workspace:*",
     "@stripe/sync-destination-redis": "workspace:*",
+    "@stripe/sync-integration-supabase": "workspace:*",
     "@stripe/sync-ts-cli": "workspace:*",
     "@stripe/sync-util-postgres": "workspace:*",
     "citty": "^0.1.6",

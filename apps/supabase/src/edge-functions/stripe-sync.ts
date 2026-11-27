@@ -16,6 +16,7 @@ import sourceStripe, {
 } from '@stripe/sync-source-stripe'
 import destinationPostgres, { type Config as DestConfig } from '@stripe/sync-destination-postgres'
 import pg from 'npm:pg@8'
+import { buildSupabasePoolConfig, normalizeSupabaseDbUrl } from '../supabaseDbUrl.js'
 
 // ---------------------------------------------------------------------------
 // Helpers (inlined — edge functions must be self-contained)
@@ -71,15 +72,16 @@ Deno.serve(async (req) => {
     return new Response('Method not allowed', { status: 405 })
   }
 
-  const dbUrl = Deno.env.get('SUPABASE_DB_URL')
-  if (!dbUrl) {
+  const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
+  if (!rawDbUrl) {
     return jsonResponse({ error: 'SUPABASE_DB_URL not set' }, 500)
   }
+  const dbUrl = normalizeSupabaseDbUrl(rawDbUrl)
 
   const schemaName = Deno.env.get('SYNC_SCHEMA_NAME') ?? 'stripe'
   const safeSchema = schemaName.replace(/"/g, '""')
   const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')!
-  const pool = new pg.Pool({ connectionString: dbUrl, max: 2 })
+  const pool = new pg.Pool(buildSupabasePoolConfig(dbUrl, 2))
 
   try {
     const authErr = await validateWorkerAuth(req, pool)
