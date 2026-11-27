@@ -12,6 +12,7 @@ private/
 .envrc.local
 
 .mcp.*
+.next/
 .vercel
 .env*.local
 
