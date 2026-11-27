@@ -87,5 +87,43 @@ describe('engine command wiring', () => {
     expect(program.subCommands?.supabase).toBeDefined()
     expect(createSyncCmd).toHaveBeenCalledOnce()
     expect(startApiServer).not.toHaveBeenCalled()
+    expect(program.meta?.version).not.toBe('0.1.0')
+    expect(opts.meta.version).toBe(program.meta?.version)
+    expect(opts.tagDescriptions.Internal).toBeTruthy()
+  })
+
+  it('rejects invalid --port values on serve', async () => {
+    const { createProgram } = await import('../cli/command.js')
+    const program = await createProgram()
+    const serveCmd = program.subCommands?.serve as { run?: (ctx: { args: Record<string, unknown> }) => Promise<void> }
+
+    for (const badPort of ['abc', '-1', '0', '99999', '3000.5', '3000abc']) {
+      await expect(serveCmd.run?.({ args: { port: badPort } })).rejects.toThrow(
+        /Invalid --port.*1 and 65535/
+      )
+    }
+    expect(startApiServer).not.toHaveBeenCalled()
+  })
+
+  it('accepts a valid --port on serve', async () => {
+    const { createProgram } = await import('../cli/command.js')
+    const program = await createProgram()
+    const serveCmd = program.subCommands?.serve as { run?: (ctx: { args: Record<string, unknown> }) => Promise<void> }
+
+    await serveCmd.run?.({ args: { port: '4010' } })
+    expect(startApiServer).toHaveBeenCalledWith({ resolver, port: 4010 })
+  })
+
+  it('rejects invalid --connectors-from-command-map and --connectorsFromCommandMap JSON', async () => {
+    const { createProgram } = await import('../cli/command.js')
+
+    process.argv = ['node', 'sync-engine', 'serve', '--connectors-from-command-map', '{bad-json']
+    await expect(createProgram()).rejects.toThrow(/Invalid --connectors-from-command-map JSON/)
+
+    process.argv = ['node', 'sync-engine', 'serve', '--connectorsFromCommandMap', '{bad-json']
+    await expect(createProgram()).rejects.toThrow(/Invalid --connectors-from-command-map JSON/)
+
+    process.argv = ['node', 'sync-engine', 'serve', '--connectors-from-command-map=[1,2,3]']
+    await expect(createProgram()).rejects.toThrow(/expected a JSON object/)
   })
 })

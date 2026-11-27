@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Destination } from '@stripe/sync-protocol'
@@ -12,10 +12,11 @@ function quoteIdent(value: string): string {
   return `"${value.replaceAll('"', '""')}"`
 }
 
-function openDatabase(config: Config): DatabaseSync {
+async function openDatabase(config: Config): Promise<DatabaseSync> {
   if (config.path !== ':memory:') {
     mkdirSync(dirname(config.path), { recursive: true })
   }
+  const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(config.path)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA synchronous = NORMAL')
@@ -144,7 +145,7 @@ const destination = {
 
   async *check({ config }) {
     try {
-      const db = openDatabase(config)
+      const db = await openDatabase(config)
       db.exec('SELECT 1')
       db.close()
       yield {
@@ -163,7 +164,7 @@ const destination = {
   },
 
   async *setup({ config, catalog }) {
-    const db = openDatabase(config)
+    const db = await openDatabase(config)
     try {
       log.info(`Creating ${catalog.streams.length} tables in ${config.path}`)
       for (const cs of catalog.streams) {
@@ -186,7 +187,7 @@ const destination = {
   },
 
   async *teardown({ config }) {
-    const db = openDatabase(config)
+    const db = await openDatabase(config)
     try {
       const tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -200,7 +201,7 @@ const destination = {
   },
 
   async *write({ config, catalog }, $stdin) {
-    const db = openDatabase(config)
+    const db = await openDatabase(config)
     const batchSize = config.batch_size
 
     // Auto-create tables (idempotent)

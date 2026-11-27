@@ -72,14 +72,18 @@ function StreamRow({
   return (
     <Box flexDirection="column">
       <Box>
-        <Text color={icon.color}>{icon.symbol} </Text>
-        <Box minWidth={35}>
-          <Text>{name}</Text>
+        <Box flexShrink={0}>
+          <Text color={icon.color}>{icon.symbol} </Text>
+        </Box>
+        <Box minWidth={35} flexShrink={1}>
+          <Text wrap="truncate-end">{name}</Text>
         </Box>
         {showCount && (
-          <Text dimColor>
-            {String(stream.record_count).padStart(8)} records{deltaStr ? deltaStr.padStart(9) : ''}
-          </Text>
+          <Box flexShrink={0}>
+            <Text dimColor>
+              {String(stream.record_count).padStart(8)} records{deltaStr ? deltaStr.padStart(9) : ''}
+            </Text>
+          </Box>
         )}
       </Box>
       {rangeBar && (
@@ -175,36 +179,80 @@ export function ProgressHeader({
   return (
     <Box flexDirection="column">
       <Box>
-        <Text color={statusColor} bold>
-          {statusLabel}
-        </Text>
-        <Text dimColor>
-          {' '}
-          {total} streams ({streamSummary}) — {elapsed}s — started {startedAt}
-        </Text>
-        {globalErr && <Text color="red"> — {truncate(globalErr, 100)}</Text>}
-      </Box>
-      <Box>
-        <Text dimColor>
-          {recs} records{recDelta} {recRate}
-        </Text>
-        {progress.global_state_count > 0 && (
+        <Text wrap="truncate-end">
+          <Text color={statusColor} bold>
+            {statusLabel}
+          </Text>
           <Text dimColor>
             {' '}
-            {cps} checkpoints{cpDelta} {cpRate}
+            {total} streams ({streamSummary}) — {elapsed}s — started {startedAt}
           </Text>
-        )}
+          {globalErr && <Text color="red"> — {truncate(globalErr, 100)}</Text>}
+        </Text>
+      </Box>
+      <Box>
+        <Text dimColor wrap="truncate-end">
+          {recs} records{recDelta} {recRate}
+          {progress.global_state_count > 0 ? ` ${cps} checkpoints${cpDelta} ${cpRate}` : ''}
+        </Text>
       </Box>
     </Box>
   )
 }
 
+function estimateStreamRowLines(stream: StreamProgress): number {
+  let lines = 1
+  if (stream.total_range && stream.completed_ranges) {
+    if (formatRangeBar(stream.total_range, stream.completed_ranges)) {
+      lines += 1
+    }
+  }
+  if (stream.status === 'errored' && stream.message) {
+    lines += 1
+  }
+  return lines
+}
+
+function formatCompletedTopSummary(
+  nonEmptyCompleted: [string, StreamProgress][],
+  maxChars: number
+): string {
+  const sorted = [...nonEmptyCompleted].sort((a, b) => b[1].record_count - a[1].record_count)
+  const shown: string[] = []
+  let len = 0
+  for (let i = 0; i < sorted.length; i++) {
+    const [name, stream] = sorted[i]!
+    const item = `${name} (${stream.record_count.toLocaleString('en-US')})`
+    const remaining = sorted.length - i - 1
+    const suffix = remaining > 0 ? `, +${remaining} more` : ''
+    const sep = shown.length > 0 ? ', ' : ''
+    if (shown.length > 0 && len + sep.length + item.length + suffix.length > maxChars) {
+      break
+    }
+    shown.push(item)
+    len += sep.length + item.length
+  }
+  const hidden = sorted.length - shown.length
+  return hidden > 0 ? `${shown.join(', ')}, +${hidden} more` : shown.join(', ')
+}
+
+function formatQueuedSummary(notStarted: [string, StreamProgress][], maxChars: number): string {
+  const prefix = `${notStarted.length} queued: `
+  const available = Math.max(16, maxChars - prefix.length)
+  const names = notStarted.map(([n]) => n).join(', ')
+  return `${prefix}${truncate(names, available)}`
+}
+
 export function ProgressView({
   progress,
   prev,
+  maxVisibleRows,
+  maxWidth,
 }: {
   progress: ProgressPayload
   prev?: ProgressPayload
+  maxVisibleRows?: number
+  maxWidth?: number
 }) {
   const entries = Object.entries(progress.streams)
   const completed = entries.filter(([, s]) => s.status === 'completed')
@@ -212,7 +260,37 @@ export function ProgressView({
   const started = entries.filter(([, s]) => s.status === 'started')
   const skipped = entries.filter(([, s]) => s.status === 'skipped')
   const notStarted = entries.filter(([, s]) => s.status === 'not_started')
-  const visible = [...errored, ...started, ...completed, ...skipped]
+
+  const effectiveWidth = maxWidth ?? (process.stderr.isTTY ? (process.stderr.columns ?? 80) : 100)
+  const summaryMaxChars = Math.max(40, effectiveWidth - 4)
+  const rowCap =
+    maxVisibleRows ??
+    (process.stderr.isTTY ? Math.max(4, (process.stderr.rows ?? 24) - 8) : Infinity)
+
+  const active = [...errored, ...started]
+  const visibleActive: [string, StreamProgress][] = []
+  let usedLines = 0
+  for (let i = 0; i < active.length; i++) {
+    const entry = active[i]!
+    const itemLines = estimateStreamRowLines(entry[1])
+    const remainingAfterThis = active.length - i - 1
+    const reserve = remainingAfterThis > 0 ? 1 : 0
+    if (visibleActive.length > 0 && usedLines + itemLines + reserve > rowCap) {
+      break
+    }
+    visibleActive.push(entry)
+    usedLines += itemLines
+  }
+  const hiddenActiveCount = active.length - visibleActive.length
+
+  const emptyCompletedCount = completed.filter(([, s]) => s.record_count === 0).length
+  const nonEmptyCompleted = completed.filter(([, s]) => s.record_count > 0)
+  const completedSummary =
+    emptyCompletedCount > 0
+      ? `${completed.length} completed (${emptyCompletedCount} empty)`
+      : `${completed.length} completed`
+  const isFinished =
+    progress.derived.status === 'succeeded' || progress.derived.status === 'failed'
 
   // Global connection error (not attributable to a specific stream)
   const globalErr =
@@ -224,13 +302,47 @@ export function ProgressView({
     <Box flexDirection="column">
       <ProgressHeader progress={progress} prev={prev} />
       <Box flexDirection="column" marginLeft={1}>
-        {visible.map(([name, stream]) => (
+        {visibleActive.map(([name, stream]) => (
           <StreamRow key={name} name={name} stream={stream} prev={prev?.streams[name]} />
         ))}
+        {hiddenActiveCount > 0 && (
+          <Box>
+            <Text dimColor wrap="truncate-end">
+              … +{hiddenActiveCount} more active
+            </Text>
+          </Box>
+        )}
+        {completed.length > 0 && (
+          <Box flexDirection="column">
+            <Box>
+              <Text wrap="truncate-end">
+                <Text color="green">● </Text>
+                <Text dimColor>{completedSummary}</Text>
+              </Text>
+            </Box>
+            {isFinished && nonEmptyCompleted.length > 0 && (
+              <Box marginLeft={2}>
+                <Text dimColor wrap="truncate-end">
+                  {formatCompletedTopSummary(nonEmptyCompleted, Math.max(36, summaryMaxChars - 2))}
+                </Text>
+              </Box>
+            )}
+          </Box>
+        )}
+        {skipped.length > 0 && (
+          <Box>
+            <Text wrap="truncate-end">
+              <Text color="gray">⏭ </Text>
+              <Text dimColor>{skipped.length} skipped</Text>
+            </Text>
+          </Box>
+        )}
         {notStarted.length > 0 && (
           <Box>
-            <Text color="gray">○ </Text>
-            <Text dimColor>{notStarted.map(([n]) => n).join(', ')}</Text>
+            <Text wrap="truncate-end">
+              <Text color="gray">○ </Text>
+              <Text dimColor>{formatQueuedSummary(notStarted, summaryMaxChars)}</Text>
+            </Text>
           </Box>
         )}
       </Box>
@@ -290,6 +402,18 @@ export function formatProgressHeader(progress: ProgressPayload): string {
 /**
  * Render full progress as a plain text string (for logs, non-TTY output).
  */
-export function formatProgress(progress: ProgressPayload, prev?: ProgressPayload): string {
-  return renderToString(<ProgressView progress={progress} prev={prev} />, { columns })
+export function formatProgress(
+  progress: ProgressPayload,
+  prev?: ProgressPayload,
+  options?: { maxVisibleRows?: number; maxWidth?: number }
+): string {
+  return renderToString(
+    <ProgressView
+      progress={progress}
+      prev={prev}
+      maxVisibleRows={options?.maxVisibleRows}
+      maxWidth={options?.maxWidth}
+    />,
+    { columns: options?.maxWidth ?? columns }
+  )
 }

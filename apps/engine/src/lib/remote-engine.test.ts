@@ -279,5 +279,13 @@ describe('createRemoteEngine', () => {
       const engine = createRemoteEngine(engineUrl)
       await expect(collect(engine.pipeline_setup(badPipeline))).rejects.toThrow(/failed/)
     })
+
+    it('gives a helpful error mentioning the engine URL when unreachable', async () => {
+      const unreachableUrl = 'http://127.0.0.1:1'
+      const engine = createRemoteEngine(unreachableUrl)
+      await expect(collect(engine.pipeline_setup(pipeline))).rejects.toThrow(
+        /Could not reach sync-engine at http:\/\/127\.0\.0\.1:1/
+      )
+    })
   })
 })

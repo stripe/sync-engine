@@ -46,16 +46,35 @@ export function createRemoteEngine(engineUrl: string): Engine {
   // Cast once: streaming endpoints need untyped POST due to generator limitations
   const streamPost = client.POST as unknown as StreamPost
 
+  function connectionError(err: unknown): Error {
+    const detail =
+      err instanceof Error && err.cause instanceof Error
+        ? err.cause.message
+        : err instanceof Error
+          ? err.message
+          : String(err)
+    return new Error(
+      `Could not reach sync-engine at ${engineUrl} (${detail}). Is the server running?`,
+      { cause: err }
+    )
+  }
+
   async function post(
     path: string,
     body: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<Response> {
-    const { response } = await streamPost(path, {
-      body,
-      parseAs: 'stream',
-      signal,
-    })
+    let response: Response
+    try {
+      ;({ response } = await streamPost(path, {
+        body,
+        parseAs: 'stream',
+        signal,
+      }))
+    } catch (err) {
+      if (signal?.aborted) throw err
+      throw connectionError(err)
+    }
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new Error(`Engine ${path} failed (${response.status}): ${text}`)
@@ -65,29 +84,41 @@ export function createRemoteEngine(engineUrl: string): Engine {
 
   return {
     async meta_sources_list(): Promise<{ items: ConnectorListItem[] }> {
-      const { data, error } = await client.GET('/meta/sources')
+      const { data, error } = await client.GET('/meta/sources').catch((err) => {
+        throw connectionError(err)
+      })
       if (error) throw new Error(`Engine /meta/sources failed: ${JSON.stringify(error)}`)
       return data
     },
 
     async meta_sources_get(type: string): Promise<ConnectorInfo> {
-      const { data, error } = await client.GET('/meta/sources/{type}', {
-        params: { path: { type } },
-      })
+      const { data, error } = await client
+        .GET('/meta/sources/{type}', {
+          params: { path: { type } },
+        })
+        .catch((err) => {
+          throw connectionError(err)
+        })
       if (error) throw new Error(`Engine /meta/sources/${type} failed: ${JSON.stringify(error)}`)
       return data!
     },
 
     async meta_destinations_list(): Promise<{ items: ConnectorListItem[] }> {
-      const { data, error } = await client.GET('/meta/destinations')
+      const { data, error } = await client.GET('/meta/destinations').catch((err) => {
+        throw connectionError(err)
+      })
       if (error) throw new Error(`Engine /meta/destinations failed: ${JSON.stringify(error)}`)
       return data
     },
 
     async meta_destinations_get(type: string): Promise<ConnectorInfo> {
-      const { data, error } = await client.GET('/meta/destinations/{type}', {
-        params: { path: { type } },
-      })
+      const { data, error } = await client
+        .GET('/meta/destinations/{type}', {
+          params: { path: { type } },
+        })
+        .catch((err) => {
+          throw connectionError(err)
+        })
       if (error)
         throw new Error(`Engine /meta/destinations/${type} failed: ${JSON.stringify(error)}`)
       return data!

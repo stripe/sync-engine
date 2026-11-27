@@ -18,7 +18,7 @@ describe('formatProgress', () => {
     expect(formatProgress(progress)).toMatchInlineSnapshot(`
       "Syncing 2 streams (2 not_started) — 0.0s — started Jan 1, 12:00 AM UTC
              0 records               0.0/s
-       ○ customer, invoice"
+       ○ 2 queued: customer, invoice"
     `)
   })
 
@@ -47,10 +47,8 @@ describe('formatProgress', () => {
           3451 records             245.2/s       18 checkpoints               1.5/s
        ● charge                                  980 records
        ● payment_intent                          420 records
-       ● accounts                                  1 records
-       ● customer                               1200 records
-       ● invoice                                 850 records
-       ○ subscription, product, price, balance_transactions, payouts"
+       ● 3 completed
+       ○ 5 queued: subscription, product, price, balance_transactions, payouts"
     `)
   })
 
@@ -95,9 +93,8 @@ describe('formatProgress', () => {
     expect(formatProgress(progress)).toMatchInlineSnapshot(`
       "Syncing 2 streams (1 completed, 1 skipped) — 5.0s — started Jan 1, 12:00 AM UTC
            100 records              50.0/s        2 checkpoints               0.4/s
-       ● customer                                100 records
-       ⏭ invoice
-          Only available in testmode"
+       ● 1 completed
+       ⏭ 1 skipped"
     `)
   })
 
@@ -213,7 +210,131 @@ describe('formatProgress', () => {
            450 records   (+250)    112.5/s        5 checkpoints     (+3)      1.3/s
        ● invoice                                 180 records   (+130)
        ● charge                                   70 records    (+70)
-       ● customer                                200 records    (+50)"
+       ● 1 completed"
     `)
+  })
+
+  it('keeps a 53-stream sync compact with single-line summaries', () => {
+    const streams: ProgressPayload['streams'] = {
+      charge: { status: 'started', state_count: 8, record_count: 4200 },
+      invoice: { status: 'started', state_count: 4, record_count: 1500 },
+      payment_intent: { status: 'started', state_count: 3, record_count: 890 },
+    }
+    for (let i = 0; i < 11; i++) {
+      streams[`completed_stream_${i}`] = {
+        status: 'completed',
+        state_count: 2,
+        record_count: (i + 1) * 100,
+      }
+    }
+    for (let i = 0; i < 27; i++) {
+      streams[`empty_stream_${i}`] = {
+        status: 'completed',
+        state_count: 1,
+        record_count: 0,
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      streams[`issuing_stream_${i}`] = {
+        status: 'skipped',
+        state_count: 0,
+        record_count: 0,
+        message: 'Issuing is not enabled on this Stripe account',
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      streams[`queued_stream_with_a_long_name_${i}`] = {
+        status: 'not_started',
+        state_count: 0,
+        record_count: 0,
+      }
+    }
+
+    const progress: ProgressPayload = {
+      started_at: '2026-01-01T00:00:00Z',
+      elapsed_ms: 15200,
+      global_state_count: 64,
+      derived: { status: 'started', records_per_second: 867.8, states_per_second: 4.2 },
+      streams,
+    }
+
+    const output = formatProgress(progress, undefined, { maxWidth: 90 })
+    const lines = output.split('\n')
+
+    expect(lines).toHaveLength(8)
+    expect(output).toContain('● 38 completed (27 empty)')
+    expect(output).toContain('⏭ 8 skipped')
+    expect(output).toContain('○ 4 queued:')
+    expect(output).not.toContain('Issuing is not enabled')
+  })
+
+  it('shows a concise top non-empty completed summary when sync finishes', () => {
+    const progress: ProgressPayload = {
+      started_at: '2026-01-01T00:00:00Z',
+      elapsed_ms: 18200,
+      global_state_count: 90,
+      derived: { status: 'succeeded', records_per_second: 420.5, states_per_second: 4.9 },
+      streams: {
+        charge: { status: 'completed', state_count: 10, record_count: 5200 },
+        customer: { status: 'completed', state_count: 5, record_count: 1800 },
+        invoice: { status: 'completed', state_count: 4, record_count: 650 },
+        coupons: { status: 'completed', state_count: 1, record_count: 0 },
+        tax_rates: { status: 'completed', state_count: 1, record_count: 0 },
+        issuing_cards: {
+          status: 'skipped',
+          state_count: 0,
+          record_count: 0,
+          message: 'Not enabled',
+        },
+      },
+    }
+
+    expect(formatProgress(progress)).toMatchInlineSnapshot(`
+      "Sync complete 6 streams (5 completed, 1 skipped) — 18.2s — started Jan 1, 12:00 AM UTC
+          7650 records             420.5/s       90 checkpoints               4.9/s
+       ● 5 completed (2 empty)
+         charge (5,200), customer (1,800), invoice (650)
+       ⏭ 1 skipped"
+    `)
+  })
+
+  it('caps active rows when maxVisibleRows is set', () => {
+    const streams: ProgressPayload['streams'] = {}
+    for (let i = 0; i < 10; i++) {
+      streams[`active_${i}`] = { status: 'started', state_count: 1, record_count: i * 10 }
+    }
+    const progress: ProgressPayload = {
+      started_at: '2026-01-01T00:00:00Z',
+      elapsed_ms: 3000,
+      global_state_count: 10,
+      derived: { status: 'started', records_per_second: 150, states_per_second: 3.3 },
+      streams,
+    }
+
+    const output = formatProgress(progress, undefined, { maxVisibleRows: 4 })
+    const lines = output.split('\n')
+
+    // 2 header lines + 3 active rows + 1 overflow line = 6 lines
+    expect(lines).toHaveLength(6)
+    expect(output).toContain('… +7 more active')
+  })
+
+  it('preserves space between status icon and stream name on narrow widths', () => {
+    const progress: ProgressPayload = {
+      started_at: '2026-01-01T00:00:00Z',
+      elapsed_ms: 2000,
+      global_state_count: 2,
+      derived: { status: 'started', records_per_second: 100, states_per_second: 1 },
+      streams: {
+        account: { status: 'started', state_count: 1, record_count: 12345 },
+        customer: { status: 'started', state_count: 1, record_count: 6789 },
+      },
+    }
+
+    const output = formatProgress(progress, undefined, { maxWidth: 55 })
+    expect(output).toContain('● account')
+    expect(output).toContain('● customer')
+    expect(output).not.toContain('●account')
+    expect(output).not.toContain('●customer')
   })
 })

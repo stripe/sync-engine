@@ -92,7 +92,7 @@ export function createCliFromSpec(opts: CreateCliFromSpecOptions): CommandDef {
       }
       const cliTag = toCliFlag(tag)
       subCommands[cliTag] = defineCommand({
-        meta: { name: cliTag, description: tagDescs[tag] ?? tagDescs[cliTag] },
+        meta: { name: cliTag, description: tagDescs[tag] ?? tagDescs[cliTag] ?? '' },
         subCommands: groupSubCommands,
       })
     }
