@@ -1,34 +1,263 @@
-# Manual fallback — automated publishing happens in ci.yml (publish_npmjs job).
-# Use this workflow only to re-promote a specific SHA if the automated publish fails.
+# Release workflow — publishes npm packages and multi-arch Docker images.
+# Strictly gated to published GitHub Releases and manual workflow_dispatch.
 name: Release
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
-      sha:
-        description: 'Commit SHA to promote (must have passed the CI build job)'
-        required: true
+      ref:
+        description: 'Git ref (tag or commit SHA) to release (defaults to current ref)'
+        required: false
         type: string
 
 permissions:
-  packages: read
   contents: read
 
+env:
+  STRIPE_NPM_REGISTRY: https://npm.pkg.github.com
+
 jobs:
-  npm:
-    name: Promote npm packages to npmjs.org
-    runs-on: ubuntu-24.04
+  # ---------------------------------------------------------------------------
+  # Publish npm packages — GitHub Packages + promote to npmjs.org
+  # ---------------------------------------------------------------------------
+  publish_npm:
+    name: Publish npm packages
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.sha }}
-          sparse-checkout: scripts/promote-to-npmjs.sh
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: ./.nvmrc
+          cache: pnpm
+
+      - name: Install dependencies & build
+        run: pnpm install --frozen-lockfile && pnpm build
+
+      - name: Publish to GitHub Packages
+        run: |
+          echo "//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}" >> .npmrc
+          ./scripts/publish-packages.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Promote to npmjs.org
-        run: bash scripts/promote-to-npmjs.sh
+        run: |
+          if [ -z "${NPM_TOKEN:-}" ]; then
+            echo "::notice::NPM_TOKEN not configured — skipping npmjs.org promotion"
+            exit 0
+          fi
+          RELEASE_VERSION=$(jq -r .version apps/engine/package.json)
+          RELEASE_VERSION="$RELEASE_VERSION" bash scripts/promote-to-npmjs.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           GITHUB_REPO_OWNER: ${{ github.repository_owner }}
           GITHUB_REPO_NAME: ${{ github.event.repository.name }}
+
+  # ---------------------------------------------------------------------------
+  # Build & push Docker images (arm64)
+  # ---------------------------------------------------------------------------
+  docker_arm64:
+    name: Build & push Docker (arm64)
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: ./.nvmrc
+          cache: pnpm
+
+      - name: Install dependencies & build
+        run: pnpm install --frozen-lockfile && pnpm build
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build and push Docker images (arm64)
+        run: |
+          SHA=$(git rev-parse HEAD)
+          BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${SHA}"
+          docker buildx build \
+            --platform linux/arm64 \
+            --build-arg GIT_COMMIT="${SHA}" \
+            --build-arg BUILD_DATE="${BUILD_DATE}" \
+            --build-arg COMMIT_URL="${COMMIT_URL}" \
+            --target engine \
+            --tag ghcr.io/${{ github.repository }}:${SHA}-arm64 \
+            --push \
+            .
+          docker buildx build \
+            --platform linux/arm64 \
+            --build-arg GIT_COMMIT="${SHA}" \
+            --build-arg BUILD_DATE="${BUILD_DATE}" \
+            --build-arg COMMIT_URL="${COMMIT_URL}" \
+            --target service \
+            --tag ghcr.io/${{ github.repository }}-service:${SHA}-arm64 \
+            --push \
+            .
+
+  # ---------------------------------------------------------------------------
+  # Build & push Docker images (amd64)
+  # ---------------------------------------------------------------------------
+  docker_amd64:
+    name: Build & push Docker (amd64)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: ./.nvmrc
+          cache: pnpm
+
+      - name: Install dependencies & build
+        run: pnpm install --frozen-lockfile && pnpm build
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build and push Docker images (amd64)
+        run: |
+          SHA=$(git rev-parse HEAD)
+          BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${SHA}"
+          docker buildx build \
+            --platform linux/amd64 \
+            --build-arg GIT_COMMIT="${SHA}" \
+            --build-arg BUILD_DATE="${BUILD_DATE}" \
+            --build-arg COMMIT_URL="${COMMIT_URL}" \
+            --target engine \
+            --tag ghcr.io/${{ github.repository }}:${SHA}-amd64 \
+            --push \
+            .
+          docker buildx build \
+            --platform linux/amd64 \
+            --build-arg GIT_COMMIT="${SHA}" \
+            --build-arg BUILD_DATE="${BUILD_DATE}" \
+            --build-arg COMMIT_URL="${COMMIT_URL}" \
+            --target service \
+            --tag ghcr.io/${{ github.repository }}-service:${SHA}-amd64 \
+            --push \
+            .
+
+  # ---------------------------------------------------------------------------
+  # Merge multi-arch manifest & optionally promote to Docker Hub
+  # ---------------------------------------------------------------------------
+  docker_manifest:
+    name: Merge multi-arch manifest
+    needs: [docker_arm64, docker_amd64]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN_SYNC_ENGINE: ${{ secrets.DOCKERHUB_TOKEN_SYNC_ENGINE }}
+          IS_LATEST: ${{ github.event_name == 'release' && github.event.release.prerelease == false }}
+        run: |
+          SHA=$(git rev-parse HEAD)
+          RAW_TAG="${{ github.event.release.tag_name || inputs.ref || github.ref_name }}"
+          TAG="${RAW_TAG//\//-}"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "is_latest=${IS_LATEST}" >> "$GITHUB_OUTPUT"
+          if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN_SYNC_ENGINE:-}" ]; then
+            echo "has_dockerhub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_dockerhub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push multi-arch manifests
+        run: |
+          SHA="${{ steps.meta.outputs.sha }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          ENGINE_TAGS=(--tag "ghcr.io/${{ github.repository }}:${SHA}" --tag "ghcr.io/${{ github.repository }}:${TAG}")
+          SERVICE_TAGS=(--tag "ghcr.io/${{ github.repository }}-service:${SHA}" --tag "ghcr.io/${{ github.repository }}-service:${TAG}")
+          if [ "${{ steps.meta.outputs.is_latest }}" = "true" ]; then
+            ENGINE_TAGS+=(--tag "ghcr.io/${{ github.repository }}:latest")
+            SERVICE_TAGS+=(--tag "ghcr.io/${{ github.repository }}-service:latest")
+          fi
+          docker buildx imagetools create \
+            "${ENGINE_TAGS[@]}" \
+            ghcr.io/${{ github.repository }}:${SHA}-amd64 \
+            ghcr.io/${{ github.repository }}:${SHA}-arm64
+          docker buildx imagetools create \
+            "${SERVICE_TAGS[@]}" \
+            ghcr.io/${{ github.repository }}-service:${SHA}-amd64 \
+            ghcr.io/${{ github.repository }}-service:${SHA}-arm64
+
+      - name: Login to Docker Hub
+        if: steps.meta.outputs.has_dockerhub == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_SYNC_ENGINE }}
+
+      - name: Promote built image to Docker Hub
+        if: steps.meta.outputs.has_dockerhub == 'true'
+        run: bash scripts/promote-to-dockerhub.sh
+        env:
+          GHCR_IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.sha }}
+          DOCKERHUB_TAGS: ${{ steps.meta.outputs.is_latest == 'true' && format('{0} latest', steps.meta.outputs.tag) || steps.meta.outputs.tag }}
