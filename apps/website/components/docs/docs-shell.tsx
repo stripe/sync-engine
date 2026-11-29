@@ -114,8 +114,11 @@ function SidebarNav({
 }) {
   return (
     <nav aria-label="Documentation" className="space-y-6">
-      {nav.map((section) => (
-        <div key={section.title}>
+      {nav.map((section, index) => (
+        <div
+          key={section.title}
+          className={index > 0 ? "border-t border-neutral-200 pt-5" : undefined}
+        >
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400">
             {section.title}
           </div>
