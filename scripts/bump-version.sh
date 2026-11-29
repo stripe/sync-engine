@@ -67,7 +67,7 @@ PACKAGE_FILES=$(find . -name package.json \
   -not -path '*/node_modules/*' \
   -not -path '*/.worktrees/*' \
   -not -path '*/.next/*' \
-  -not -path '*/docs/*' \
+  -not -path '*/specs/*' \
   -maxdepth 3 \
   | sort)
 

@@ -19,11 +19,7 @@ private/
 # Generated diagram outputs
 scripts/*.svg
 
-# OpenAPI publishing copies (source of truth is apps/*/src/__generated__/openapi.json)
-docs/openapi/
 .prose/
-docs/sync2-architecture/
-docs/out/
 private/
 
 # Local cred storage

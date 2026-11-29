@@ -13,7 +13,7 @@
  * is up to N-1 wasted probes per split on skewed data, but with high rate limits
  * and 1-2s API latency the faster ramp-up dominates.
  *
- * See docs/architecture/binary-subdivision.md for complexity analysis.
+ * See specs/architecture/binary-subdivision.md for complexity analysis.
  *
  * Pure subdivision functions are data in, data out, no I/O, no side effects.
  * `streamingSubdivide` is the async work-queue driver that wires them together.

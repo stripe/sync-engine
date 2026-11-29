@@ -2,11 +2,9 @@
 .next
 node_modules
 pnpm-lock.yaml
-docker*
 Pulumi.*.yaml
 LICENSE.md
 dist/
-docs/out/
 apps/visualizer/out/
 .claude/
 **/.terraform/

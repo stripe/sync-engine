@@ -13,7 +13,7 @@ if [ ! -f "$PLANTUML_JAR" ]; then
     "https://github.com/plantuml/plantuml/releases/download/v${PLANTUML_VERSION}/plantuml-${PLANTUML_VERSION}.jar"
 fi
 
-find "$REPO_ROOT/docs" -name '*.puml' | while read -r puml; do
+find "$REPO_ROOT/specs" -name '*.puml' | while read -r puml; do
   echo "Generating: $puml"
   java -jar "$PLANTUML_JAR" -tsvg "$puml"
 done
