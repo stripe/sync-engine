@@ -31,6 +31,14 @@ export type MigrationConfig = {
   schemaName?: string
   /** Schema for sync metadata tables (accounts, _sync_runs, etc.). Defaults to schemaName. */
   syncTablesSchemaName?: string
+  /**
+   * Whether the runner may drop and recreate the sync schema (`DROP SCHEMA ... CASCADE`) when
+   * the migrations table is empty or its initial migration (0) does not match, for example a
+   * database set up by the 0.x line. Set to `false` to throw an error instead, so that data and
+   * objects that depend on the schema are never removed without an explicit decision.
+   * Defaults to `true`.
+   */
+  allowSchemaReset?: boolean
 }
 
 function quoteIdentifier(identifier: string): string {
@@ -65,8 +73,18 @@ async function renameMigrationsTableIfNeeded(
   }
 }
 
+function assertSchemaResetAllowed(config: MigrationConfig, schema: string, reason: string): void {
+  if (config.allowSchemaReset === false) {
+    throw new Error(
+      `Refusing to drop and recreate schema "${schema}": ${reason}. ` +
+        `This would delete all data in the schema and every object that depends on it. ` +
+        `Back up the schema and pass allowSchemaReset: true to reset it.`
+    )
+  }
+}
+
 async function cleanupSchema(client: Client, schema: string, logger?: Logger): Promise<void> {
-  logger?.warn(`Migrations table is empty - dropping and recreating schema "${schema}"`)
+  logger?.warn(`Dropping and recreating schema "${schema}"`)
   await client.query(sql`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
   await client.query(sql`CREATE SCHEMA "${schema}"`)
   logger?.info(`Schema "${schema}" has been reset`)
@@ -225,6 +243,7 @@ async function runMigrationsWithContent(
       )
       const isEmpty = migrationCount.rows[0]?.count === '0'
       if (isEmpty) {
+        assertSchemaResetAllowed(config, syncSchema, `the ${tableName} table is empty`)
         await cleanupSchema(client, syncSchema, config.logger)
       }
     }
@@ -238,6 +257,11 @@ async function runMigrationsWithContent(
     const appliedInitial = appliedMigrations.find((migration) => migration.id === 0)
     const intendedInitial = parsedMigrations.find((migration) => migration.id === 0)
     if (appliedInitial && intendedInitial && appliedInitial.hash !== intendedInitial.hash) {
+      assertSchemaResetAllowed(
+        config,
+        syncSchema,
+        `the applied initial migration (0) does not match this version`
+      )
       config.logger?.warn(
         'Initial migration (0) hash changed — resetting schema to reapply from scratch'
       )
