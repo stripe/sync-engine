@@ -5,6 +5,7 @@ export { StripeSyncWorker } from './stripeSyncWorker'
 export { getTableName } from './resourceRegistry'
 
 export type * from './types'
+export { SUPPORTED_WEBHOOK_EVENTS } from './types'
 
 export { PostgresClient } from './database/postgres'
 export { runMigrations, runMigrationsFromContent } from './database/migrate'
