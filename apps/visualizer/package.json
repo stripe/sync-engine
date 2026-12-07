@@ -15,7 +15,7 @@
     "@electric-sql/pglite": "^0.2.0",
     "@stripe/sync-source-stripe": "workspace:*",
     "codemirror": "^6.0.1",
-    "next": "^15",
+    "next": "^15.5.29",
     "react": "19.2.5",
     "react-dom": "19.2.5"
   },
