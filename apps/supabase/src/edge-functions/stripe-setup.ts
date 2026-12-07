@@ -64,6 +64,10 @@ function parseSchemaComment(comment: string | null | undefined): StripeSchemaCom
 
 const VERSION = '0.1.0'
 
+// Name of the vault secret used to authenticate callers of this function.
+// Generated per-install and stored in vault, mirroring the stripe-worker secret.
+const SETUP_SECRET_NAME = 'stripe_setup_secret'
+
 const MGMT_API_BASE_RAW = Deno.env.get('MANAGEMENT_API_URL') || 'https://api.supabase.com'
 const MGMT_API_BASE = MGMT_API_BASE_RAW.match(/^https?:\/\//)
   ? MGMT_API_BASE_RAW
@@ -78,7 +82,46 @@ const jsonResponse = (body: unknown, status = 200) =>
 interface AuthContext {
   supabaseUrl: string
   projectRef: string
+  callerSecret: string
   accessToken: string
+}
+
+// Thrown when setup-secret validation fails; carries the HTTP status for the response.
+class SetupAuthError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+// Validates the caller's bearer secret against the per-install setup secret in vault.
+// Returns only on a strict match with a non-empty stored secret; throws on every other case.
+async function authenticateCaller(callerSecret: string): Promise<void> {
+  const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
+  if (!rawDbUrl) {
+    throw new SetupAuthError(500, 'SUPABASE_DB_URL not set')
+  }
+
+  let authPool: pg.Pool | undefined
+  try {
+    authPool = new pg.Pool(buildSupabasePoolConfig(rawDbUrl, 1))
+    const secretResult = await authPool.query(
+      `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = $1`,
+      [SETUP_SECRET_NAME]
+    )
+    const storedSecret: unknown = secretResult.rows[0]?.decrypted_secret
+    if (typeof storedSecret !== 'string' || storedSecret.length === 0) {
+      throw new SetupAuthError(500, 'Setup secret not configured in vault')
+    }
+    if (callerSecret === storedSecret) {
+      return
+    }
+    throw new SetupAuthError(403, 'Forbidden: Invalid setup secret')
+  } finally {
+    if (authPool) await authPool.end()
+  }
 }
 
 function extractAuthContext(req: Request): AuthContext | Response {
@@ -93,7 +136,12 @@ function extractAuthContext(req: Request): AuthContext | Response {
   return {
     supabaseUrl,
     projectRef: new URL(supabaseUrl).hostname.split('.')[0],
-    accessToken: authHeader.substring(7),
+    callerSecret: authHeader.substring(7),
+    // The Management API access token used for the function's own Management API
+    // operations (setting/deleting secrets and edge functions). Supplied out-of-band
+    // from the authenticating secret so this function never trusts the bearer token
+    // for privileged Management operations.
+    accessToken: req.headers.get('x-management-api-token') ?? '',
   }
 }
 
@@ -158,9 +206,7 @@ async function setSecrets(
 // POST /setup — install (migrations + webhook)
 // ---------------------------------------------------------------------------
 
-async function handleSetupPost(req: Request): Promise<Response> {
-  const ctx = extractAuthContext(req)
-  if (ctx instanceof Response) return ctx
+async function handleSetupPost(ctx: AuthContext): Promise<Response> {
   const { supabaseUrl, projectRef, accessToken } = ctx
 
   let pool: pg.Pool | null = null
@@ -350,9 +396,7 @@ async function handleSetupGet(_req: Request): Promise<Response> {
 // DELETE /setup — uninstall
 // ---------------------------------------------------------------------------
 
-async function handleSetupDelete(req: Request): Promise<Response> {
-  const ctx = extractAuthContext(req)
-  if (ctx instanceof Response) return ctx
+async function handleSetupDelete(ctx: AuthContext): Promise<Response> {
   const { projectRef, accessToken } = ctx
 
   let pool: pg.Pool | null = null
@@ -411,7 +455,7 @@ async function handleSetupDelete(req: Request): Promise<Response> {
     try {
       await pool.query(`
         DELETE FROM vault.secrets
-        WHERE name IN ('stripe_sync_worker_secret', 'stripe_sigma_worker_secret')
+        WHERE name IN ('stripe_sync_worker_secret', 'stripe_sigma_worker_secret', 'stripe_setup_secret')
       `)
     } catch (err) {
       console.warn('Could not delete vault secret:', err)
@@ -518,8 +562,27 @@ async function handleSetupDelete(req: Request): Promise<Response> {
 // ---------------------------------------------------------------------------
 
 Deno.serve(async (req) => {
+  // Authenticate the caller against the per-install secret stored in vault.
+  // The Authorization bearer token must match `stripe_setup_secret`. An attacker
+  // cannot read the vault to learn this value, and because all handlers below
+  // only run after this check passes, a forged token is rejected before any
+  // operation occurs. This mirrors how the stripe-worker function authenticates
+  // against its own vault secret.
+  const ctx = extractAuthContext(req)
+  if (ctx instanceof Response) return ctx
+
+  try {
+    await authenticateCaller(ctx.callerSecret)
+  } catch (error: unknown) {
+    if (error instanceof SetupAuthError) {
+      return new Response(error.message, { status: error.status })
+    }
+    console.error('Setup secret validation error:', error)
+    return jsonResponse({ error: (error as Error).message }, 500)
+  }
+
   if (req.method === 'GET') return handleSetupGet(req)
-  if (req.method === 'POST') return handleSetupPost(req)
-  if (req.method === 'DELETE') return handleSetupDelete(req)
+  if (req.method === 'POST') return handleSetupPost(ctx)
+  if (req.method === 'DELETE') return handleSetupDelete(ctx)
   return new Response('Method not allowed', { status: 405 })
 })
