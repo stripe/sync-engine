@@ -81,7 +81,12 @@ interface AuthContext {
   accessToken: string
 }
 
-function extractAuthContext(req: Request): AuthContext | Response {
+/**
+ * Authenticate the caller as someone with Management API access to this project.
+ * The function is deployed with verify_jwt=false and acts with server-held
+ * credentials, so this must run before any side effect.
+ */
+async function authenticate(req: Request): Promise<AuthContext | Response> {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   if (!supabaseUrl) {
     return jsonResponse({ error: 'SUPABASE_URL not set' }, 500)
@@ -90,11 +95,16 @@ function extractAuthContext(req: Request): AuthContext | Response {
   if (!authHeader?.startsWith('Bearer ')) {
     return new Response('Unauthorized', { status: 401 })
   }
-  return {
-    supabaseUrl,
-    projectRef: new URL(supabaseUrl).hostname.split('.')[0],
-    accessToken: authHeader.substring(7),
+  const projectRef = new URL(supabaseUrl).hostname.split('.')[0]
+  const accessToken = authHeader.substring(7)
+
+  const response = await fetch(`${MGMT_API_BASE}/v1/projects/${projectRef}`, {
+    headers: mgmtHeaders(accessToken),
+  })
+  if (!response.ok) {
+    return new Response('Unauthorized', { status: 401 })
   }
+  return { supabaseUrl, projectRef, accessToken }
 }
 
 function mgmtHeaders(accessToken: string): Record<string, string> {
@@ -159,7 +169,7 @@ async function setSecrets(
 // ---------------------------------------------------------------------------
 
 async function handleSetupPost(req: Request): Promise<Response> {
-  const ctx = extractAuthContext(req)
+  const ctx = await authenticate(req)
   if (ctx instanceof Response) return ctx
   const { supabaseUrl, projectRef, accessToken } = ctx
 
@@ -276,7 +286,10 @@ async function handleSetupPost(req: Request): Promise<Response> {
 // GET /setup — status
 // ---------------------------------------------------------------------------
 
-async function handleSetupGet(_req: Request): Promise<Response> {
+async function handleSetupGet(req: Request): Promise<Response> {
+  const ctx = await authenticate(req)
+  if (ctx instanceof Response) return ctx
+
   const rawDbUrl = Deno.env.get('SUPABASE_DB_URL')
   if (!rawDbUrl) {
     return jsonResponse({ error: 'SUPABASE_DB_URL not set' }, 500)
@@ -351,7 +364,7 @@ async function handleSetupGet(_req: Request): Promise<Response> {
 // ---------------------------------------------------------------------------
 
 async function handleSetupDelete(req: Request): Promise<Response> {
-  const ctx = extractAuthContext(req)
+  const ctx = await authenticate(req)
   if (ctx instanceof Response) return ctx
   const { projectRef, accessToken } = ctx
 
