@@ -83,7 +83,6 @@ async function buildApiCmd(appPromise: ReturnType<typeof createApp>) {
     tagDescriptions: {
       pipeline: 'Stateless sync operations (check, setup, read, write, sync)',
       Meta: 'Connector metadata and discovery',
-      Internal: 'Internal database utilities',
     },
     ndjsonBodyStream: () =>
       process.stdin.isTTY ? null : (Readable.toWeb(process.stdin) as ReadableStream),

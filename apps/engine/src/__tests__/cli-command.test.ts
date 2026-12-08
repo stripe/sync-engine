@@ -89,7 +89,6 @@ describe('engine command wiring', () => {
     expect(startApiServer).not.toHaveBeenCalled()
     expect(program.meta?.version).not.toBe('0.1.0')
     expect(opts.meta.version).toBe(program.meta?.version)
-    expect(opts.tagDescriptions.Internal).toBeTruthy()
   })
 
   it('rejects invalid --port values on serve', async () => {

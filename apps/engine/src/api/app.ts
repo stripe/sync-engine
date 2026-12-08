@@ -3,7 +3,6 @@ import { OpenAPIHono, createRoute } from '@stripe/sync-hono-zod-openapi'
 import { z } from 'zod'
 import { apiReference } from '@scalar/hono-api-reference'
 import { HTTPException } from 'hono/http-exception'
-import pg from 'pg'
 import type { Message, ConnectorResolver } from '../lib/index.js'
 import {
   createEngine,
@@ -39,11 +38,6 @@ const ndjsonRef = {
 }
 import { ndjsonResponse } from '@stripe/sync-ts-cli/ndjson'
 import { log } from '../logger.js'
-import {
-  sslConfigFromConnectionString,
-  stripSslParams,
-  withPgConnectProxy,
-} from '@stripe/sync-util-postgres'
 import { syncRequestContext, logApiStream, createConnectionAbort } from './helpers.js'
 import {
   ENGINE_REQUEST_ID_HEADER,
@@ -689,67 +683,6 @@ export async function createApp(resolver: ConnectorResolver) {
   })
 
   app.get('/docs', apiReference({ url: '/openapi.json' }))
-
-  // ── Internal utilities ───────────────────────────────────────────────────────
-  // NOTE: no HTTP auth on /internal/* — only safe on a trusted private network.
-
-  const internalQueryRoute = createRoute({
-    operationId: 'internalQuery',
-    method: 'post',
-    path: '/internal/query',
-    tags: ['Internal'],
-    summary: 'Run a SQL query against a Postgres connection',
-    requestBody: {
-      required: true,
-      content: {
-        'application/json': {
-          schema: z.object({
-            connection_string: z.string().optional(),
-            url: z.string().optional(),
-            sql: z.string(),
-          }),
-        },
-      },
-    },
-    responses: {
-      200: {
-        description: 'Query results',
-        content: {
-          'application/json': {
-            schema: z.object({
-              rows: z.array(z.record(z.string(), z.unknown())),
-              rowCount: z.number().int(),
-            }),
-          },
-        },
-      },
-      400: errorResponse,
-    },
-  })
-  app.openapi(internalQueryRoute, async (c) => {
-    const { connection_string, url, sql } = c.req.valid('json')
-    const connStr = connection_string ?? url
-    if (!connStr) {
-      return c.json({ error: 'connection_string or url is required' }, 400)
-    }
-    const ssl = sslConfigFromConnectionString(connStr)
-    // No query logging — user-provided SQL may contain sensitive data
-    const pool = new pg.Pool(
-      withPgConnectProxy({
-        connectionString: stripSslParams(connStr),
-        ssl,
-      })
-    )
-    try {
-      const result = await pool.query(sql.trim())
-      return c.json({ rows: result.rows ?? [], rowCount: result.rowCount ?? 0 })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Query failed'
-      return c.json({ error: message }, 400)
-    } finally {
-      await pool.end()
-    }
-  })
 
   return app
 }
