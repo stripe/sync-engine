@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Benchmark subdivision factors against payment_intents on goldilocks.
-# Usage: ./scripts/bench-subdivision.sh
+# Benchmark subdivision factors against payment_intents.
+# Usage: STRIPE_API_KEY=sk_... ./scripts/bench-subdivision.sh
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -10,7 +10,9 @@ cd "$ROOT"
 
 source .envrc 2>/dev/null || true
 
-POSTGRES_URL="postgresql://postgres:postgres@localhost:55432/postgres?sslmode=disable"
+: "${STRIPE_API_KEY:?STRIPE_API_KEY is required}"
+POSTGRES_URL="${POSTGRES_URL:-postgresql://postgres:postgres@localhost:55432/postgres?sslmode=disable}"
+POSTGRES_SCHEMA="${POSTGRES_SCHEMA:-bench_subdivision}"
 FACTORS=(2 3 5 7 9 10)
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -24,9 +26,9 @@ for n in "${FACTORS[@]}"; do
   env -u PG_PROXY_HOST -u PG_PROXY_PORT \
     LOG_LEVEL=debug \
     node --use-env-proxy --conditions bun --import tsx apps/engine/src/bin/sync-engine.ts sync \
-    --stripe-api-key "$STRIPE_API_KEY_GOLDILOCKS_PROD" \
+    --stripe-api-key "$STRIPE_API_KEY" \
     --postgres-url "$POSTGRES_URL" \
-    --postgres-schema "test_prod_goldilocks_sk" \
+    --postgres-schema "$POSTGRES_SCHEMA" \
     --state none \
     --stripe-rate-limit 80 \
     --streams payment_intents 2>&1 | \

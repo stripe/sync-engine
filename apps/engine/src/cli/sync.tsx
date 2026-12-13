@@ -96,7 +96,7 @@ export function createSyncCmd(resolverPromise: Promise<ConnectorResolver>) {
       },
       'stripe-rate-limit': {
         type: 'string',
-        description: 'Max Stripe API requests per second (default: 20 live, 10 test)',
+        description: 'Max Stripe API requests per second (default: 50 live, 10 test)',
       },
       // Destination (Postgres)
       'postgres-url': {

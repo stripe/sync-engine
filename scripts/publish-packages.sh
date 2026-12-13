@@ -18,7 +18,8 @@ pnpm ls -r --json \
   | xargs -I{} npm unpublish {} --force 2>/dev/null || true
 
 # Publish — tolerate 409 Conflict (version already exists on GitHub Packages)
-pnpm publish -r --access public --no-git-checks 2>&1 | tee /tmp/publish-output.txt || {
+NPM_TAG="${NPM_TAG:-latest}"
+pnpm publish -r --access public --no-git-checks --tag "$NPM_TAG" 2>&1 | tee /tmp/publish-output.txt || {
   if grep -q 'E409\|Cannot publish over existing version' /tmp/publish-output.txt; then
     echo "::notice::Some packages already existed at this version on the registry (409). Skipping."
   else

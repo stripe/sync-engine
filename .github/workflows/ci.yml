@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  STRIPE_NPM_REGISTRY: https://npm.pkg.github.com
+
 jobs:
   # ---------------------------------------------------------------------------
   # Changes — skip Docker build when only specs/ changed
@@ -143,12 +146,16 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build Docker images (local, no push)
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
+          COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
           docker buildx build \
             --platform linux/arm64 \
-            --build-arg GIT_COMMIT=${{ github.sha }} \
+            --build-arg GIT_COMMIT="${GITHUB_SHA}" \
             --build-arg BUILD_DATE="${BUILD_DATE}" \
             --build-arg COMMIT_URL="${COMMIT_URL}" \
             --target engine \
@@ -157,7 +164,7 @@ jobs:
             .
           docker buildx build \
             --platform linux/arm64 \
-            --build-arg GIT_COMMIT=${{ github.sha }} \
+            --build-arg GIT_COMMIT="${GITHUB_SHA}" \
             --build-arg BUILD_DATE="${BUILD_DATE}" \
             --build-arg COMMIT_URL="${COMMIT_URL}" \
             --target service \

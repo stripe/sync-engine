@@ -20,7 +20,7 @@ Because the core runtime decouples message passing from scheduling and hosting, 
 - as a library
   - embed the runtime inside another product or integration surface
   - useful when the caller already owns scheduling, persistence, and API boundaries
-  - examples mentioned in the outline: Replit, Supabase
+  - examples: Replit, Supabase
   - usage example
     ```ts
     import { createEngine } from '@stripe/sync-engine'
@@ -33,16 +33,16 @@ Because the core runtime decouples message passing from scheduling and hosting, 
   - good for local debugging, one-off syncs, and connector development
   - usage example
     ```sh
-    npx @stripe/sync-engine \
-      --stripe.api_key sk_live_xxx \
-      --postgres.url postgresql://...
+    npx @stripe/sync-engine sync \
+      --stripe-api-key sk_live_xxx \
+      --postgres-url postgresql://...
     ```
 - docker
   - package the runtime for Kubernetes and custom deployment targets
   - makes the runtime environment consistent across machines and services
   - usage example
     ```sh
-    docker run --rm -p 4010:4010 stripe/sync-engine
+    docker run --rm -p 3000:3000 stripe/sync-engine
     ```
   - what that means
     - the engine image entrypoint is `node --use-env-proxy dist/bin/serve.js`
@@ -85,7 +85,7 @@ Because the wire format is line-delimited JSON, a minimal connector pair reduces
 
 - let's try it out. echo source | cat destination
   ```bash
-  ./demo/dummy-source.sh | cat
+  ./examples/cli/dummy-source.sh | cat
   ```
 - now add the engine in there, and we get to keep track of the progress of sync
   - the engine adds validation, routing, catalog enforcement, and checkpoint handling

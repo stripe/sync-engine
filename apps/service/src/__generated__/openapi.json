@@ -1341,7 +1341,7 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
-            "description": "Override max requests per second (default: auto-derived from API key mode — 20 live, 10 test)."
+            "description": "Override max requests per second (default: auto-derived from API key mode — 50 live, 10 test)."
           }
         },
         "required": [

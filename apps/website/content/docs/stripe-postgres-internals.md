@@ -139,7 +139,7 @@ pipelineBackfill(pipelineId, { syncState }) {
 
 ## Putting it all together: webhook real time
 
-Real-time updates reuse the exact same `Source` → `Engine` → `Destination` pipeline; verified Stripe webhook payloads simply enter `source-stripe.read` via `stdin` through `/pipeline_handle_events`.
+Real-time updates reuse the exact same `Source` → `Engine` → `Destination` pipeline; verified Stripe webhook payloads simply enter `source-stripe.read` via `stdin` through `POST /pipeline_sync`.
 
 ```ts
 POST /webhooks/{pipeline_id} {
@@ -147,7 +147,7 @@ POST /webhooks/{pipeline_id} {
   pipeline = pipelineStore.get(pipeline_id)
   engine = createRemoteEngine(...) or createEngine(...)
 
-  output = POST /pipeline_handle_events {
+  output = POST /pipeline_sync {
     pipeline: {
       source: pipeline.source,
       destination: pipeline.destination,

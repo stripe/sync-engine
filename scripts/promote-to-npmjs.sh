@@ -12,6 +12,7 @@
 #   GITHUB_REPO_NAME   — repo name (e.g. "sync-engine")
 # Optional env:
 #   RELEASE_VERSION    — exact version to promote instead of the latest package
+#   NPM_TAG            — npm dist-tag to publish under (default: "latest")
 #
 # Usage:
 #   bash scripts/promote-to-npmjs.sh
@@ -24,6 +25,7 @@ set -euo pipefail
 : "${GITHUB_REPO_OWNER:?Required}"
 : "${GITHUB_REPO_NAME:?Required}"
 RELEASE_VERSION="${RELEASE_VERSION:-}"
+NPM_TAG="${NPM_TAG:-latest}"
 
 WORKDIR=$(mktemp -d)
 cd "$WORKDIR"
@@ -82,10 +84,11 @@ if [ -z "$TGZ_FILES" ]; then
 fi
 PUBLISH_FAILURES=0
 for tgz in $TGZ_FILES; do
-  echo "Publishing $tgz"
+  echo "Publishing $tgz (tag: $NPM_TAG)"
   if PUBLISH_OUTPUT=$(npm publish "$tgz" \
     --registry https://registry.npmjs.org \
-    --access public 2>&1); then
+    --access public \
+    --tag "$NPM_TAG" 2>&1); then
     echo "$PUBLISH_OUTPUT"
   else
     echo "$PUBLISH_OUTPUT"

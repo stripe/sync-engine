@@ -30,7 +30,7 @@ npx @stripe/sync-engine sync \
 | --- | --- | --- | --- |
 | `--stripe-api-key` | `STRIPE_API_KEY` | — | Stripe API key (required) |
 | `--stripe-base-url` | — | `https://api.stripe.com` | Override Stripe API base URL |
-| `--stripe-rate-limit` | — | `20` live / `10` test | Max Stripe API requests per second |
+| `--stripe-rate-limit` | — | `50` live / `10` test | Max Stripe API requests per second |
 | `--websocket` | — | `false` | Stay alive for real-time WebSocket events (test-mode `sk_test_...` keys only) |
 | `--backfill-limit <n>` | — | — | Max records to backfill per stream |
 

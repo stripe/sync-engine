@@ -268,7 +268,7 @@ export interface components {
             revalidate_objects?: string[];
             /** @description Max objects to backfill per stream (useful for testing) */
             backfill_limit?: number;
-            /** @description Override max requests per second (default: auto-derived from API key mode — 20 live, 10 test). */
+            /** @description Override max requests per second (default: auto-derived from API key mode — 50 live, 10 test). */
             rate_limit?: number;
         };
         SourcePostgresConfig: {
