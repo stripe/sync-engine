@@ -6,6 +6,10 @@ on:
     branches: [main, dev, v2]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -23,46 +27,22 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
+          predicate-quantifier: every
           filters: |
             code:
               - '**'
               - '!specs/**'
 
   # ---------------------------------------------------------------------------
-  # Test — install, lint, build, OpenAPI check, and hermetic unit tests
+  # Checks — fast static checks (no Docker, no build)
   # ---------------------------------------------------------------------------
-  test:
-    name: Lint, build & test
+  checks:
+    name: Lint & static checks
     runs-on: ubuntu-24.04-arm
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Start local test services
-        run: docker compose up -d --wait postgres redis stripe-mock
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-
-      - name: Set up Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: ./.nvmrc
-          cache: pnpm
-
-      - name: Set up .env file
-        run: |
-          touch packages/source-stripe/.env
-          echo DATABASE_URL='postgres://postgres:postgres@localhost:55432/postgres?sslmode=disable&search_path=stripe' >> packages/source-stripe/.env
-          echo NODE_ENV=dev >> packages/source-stripe/.env
-          echo STRIPE_SECRET_KEY=sk_test_ >> packages/source-stripe/.env
-          echo STRIPE_WEBHOOK_SECRET=whsec_ >> packages/source-stripe/.env
-          echo SCHEMA=stripe >> packages/source-stripe/.env
-          echo PORT=8080 >> packages/source-stripe/.env
-          echo API_KEY=api_key_test >> packages/source-stripe/.env
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Formatting checks
         run: pnpm format:check
@@ -70,9 +50,6 @@ jobs:
 
       - name: Lint
         run: pnpm lint
-
-      - name: Build
-        run: pnpm build
 
       - name: Check deprecated paths are up to date
         run: |
@@ -87,6 +64,29 @@ jobs:
         run: ./scripts/generate-openapi.sh --check
         env:
           STRIPE_API_KEY: 'sk_test_placeholder'
+
+      - name: Layer boundary tests
+        run: pnpm --filter @stripe/sync-e2e exec vitest run layers.test.ts
+
+  # ---------------------------------------------------------------------------
+  # Test — build, unit tests, conformance & hermetic E2E tests
+  # ---------------------------------------------------------------------------
+  test:
+    name: Build & test
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup
+
+      - name: Start local test services
+        run: docker compose up -d postgres redis stripe-mock
+
+      - name: Build
+        run: pnpm build
+
+      - name: Wait for local test services
+        run: docker compose up -d --wait postgres redis stripe-mock
 
       - name: Initialize DB schema
         run: |
@@ -106,8 +106,10 @@ jobs:
           POSTGRES_URL: 'postgres://postgres:postgres@localhost:55432/postgres'
           STRIPE_MOCK_URL: 'http://localhost:12111'
 
-      - name: Architecture & conformance tests
-        run: pnpm --filter @stripe/sync-e2e exec vitest run layers.test.ts conformance.test.ts
+      - name: Conformance, disconnect & CLI E2E tests
+        run: pnpm --filter @stripe/sync-e2e exec vitest run conformance.test.ts test-disconnect.test.ts cli.test.ts
+        env:
+          POSTGRES_URL: 'postgres://postgres:postgres@localhost:55432/postgres'
 
       - name: ESBUILD binary path test
         run: bash e2e/esbuild-binary-path.test.sh
@@ -127,18 +129,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-
-      - name: Set up Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: ./.nvmrc
-          cache: pnpm
-
-      - name: Install dependencies & build
-        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Build Docker target dependencies
+        run: pnpm --filter @stripe/sync-engine... --filter @stripe/sync-service... run build
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
@@ -152,6 +146,8 @@ jobs:
           COMMIT_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
           docker buildx build \
             --platform linux/arm64 \
+            --cache-from type=gha,scope=engine \
+            --cache-to type=gha,mode=max,scope=engine \
             --build-arg GIT_COMMIT="${GITHUB_SHA}" \
             --build-arg BUILD_DATE="${BUILD_DATE}" \
             --build-arg COMMIT_URL="${COMMIT_URL}" \
@@ -161,6 +157,8 @@ jobs:
             .
           docker buildx build \
             --platform linux/arm64 \
+            --cache-from type=gha,scope=service \
+            --cache-to type=gha,mode=max,scope=service \
             --build-arg GIT_COMMIT="${GITHUB_SHA}" \
             --build-arg BUILD_DATE="${BUILD_DATE}" \
             --build-arg COMMIT_URL="${COMMIT_URL}" \
@@ -184,3 +182,36 @@ jobs:
           echo "health check timed out"
           docker logs smoke
           exit 1
+
+  # ---------------------------------------------------------------------------
+  # CI Gate — single required status check for branch protection
+  # ---------------------------------------------------------------------------
+  ci:
+    name: CI
+    needs: [changes, checks, test, docker]
+    if: always()
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Verify required jobs succeeded or skipped
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+        run: |
+          failed=0
+          for pair in \
+            "changes:${CHANGES_RESULT}" \
+            "checks:${CHECKS_RESULT}" \
+            "test:${TEST_RESULT}" \
+            "docker:${DOCKER_RESULT}"; do
+            job="${pair%%:*}"
+            result="${pair#*:}"
+            echo "${job}: ${result}"
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::Job '${job}' finished with status '${result}'"
+              failed=1
+            fi
+          done
+          exit "$failed"

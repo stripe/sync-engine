@@ -29,7 +29,7 @@ echo "Generating OpenAPI specs..."
 if command -v bun &>/dev/null; then
   bun scripts/generate-openapi-specs.ts "$tmpdir/engine.json" "$tmpdir/service.json"
 else
-  npx tsx scripts/generate-openapi-specs.ts "$tmpdir/engine.json" "$tmpdir/service.json"
+  node --conditions bun --import tsx scripts/generate-openapi-specs.ts "$tmpdir/engine.json" "$tmpdir/service.json"
 fi
 
 # ── Early exit if nothing changed ───────────────────────────────
