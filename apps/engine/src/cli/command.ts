@@ -41,7 +41,7 @@ function parsePort(value: string | undefined, source = '--port'): number | undef
   return port
 }
 
-function createServeCmd(resolverPromise: Promise<ConnectorResolver>) {
+export function createServeCmd(resolverPromise: Promise<ConnectorResolver>) {
   return defineCommand({
     meta: { name: 'serve', description: 'Start the HTTP API server' },
     args: {

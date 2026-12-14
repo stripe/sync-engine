@@ -17,6 +17,7 @@ import sourceStripe, {
 import destinationPostgres, { type Config as DestConfig } from '@stripe/sync-destination-postgres'
 import pg from 'npm:pg@8'
 import { buildSupabasePoolConfig, normalizeSupabaseDbUrl } from '../supabaseDbUrl.js'
+import { areAllStreamsComplete, evaluateSyncDebounce } from '../syncDebounce.js'
 
 // ---------------------------------------------------------------------------
 // Helpers (inlined — edge functions must be self-contained)
@@ -117,38 +118,40 @@ Deno.serve(async (req) => {
     let state = await stateStore.get()
 
     // Debounce: skip if all streams completed within SYNC_INTERVAL
-    const streamEntries = state ? (Object.values(state.streams) as Array<{ status?: string }>) : []
-    if (streamEntries.length > 0 && streamEntries.every((s) => s?.status === 'complete')) {
+    if (areAllStreamsComplete(state)) {
       const { rows } = await pool.query(
         `SELECT MAX(updated_at) as last_update FROM "${safeSchema}"."_sync_state" WHERE sync_id = 'default'`
       )
-      const lastUpdate = rows[0]?.last_update
-      if (lastUpdate) {
-        const elapsed = (Date.now() - new Date(lastUpdate).getTime()) / 1000
-        if (elapsed < SYNC_INTERVAL) {
-          const skipUntilMs = String(Date.now() + (SYNC_INTERVAL - elapsed) * 1000)
-          try {
-            await pool.query(`DELETE FROM vault.secrets WHERE name = 'stripe_sync_skip_until'`)
-            await pool.query(`SELECT vault.create_secret($1, 'stripe_sync_skip_until')`, [
-              skipUntilMs,
-            ])
-          } catch (err) {
-            console.warn('Could not write skip_until to vault:', err)
-          }
-          const remainingSec = Math.round(SYNC_INTERVAL - elapsed)
-          console.log(
-            `Skipping — all streams complete ${Math.round(elapsed)}s ago, next sync in ${remainingSec}s`
-          )
-          await pool.end()
-          return jsonResponse({
-            skipped: true,
-            message: `All streams complete (${Math.round(elapsed)}s ago)`,
-          })
+      const decision = evaluateSyncDebounce({
+        state,
+        lastUpdate: rows[0]?.last_update,
+        syncIntervalSeconds: SYNC_INTERVAL,
+      })
+      if (decision.action === 'skip') {
+        try {
+          await pool.query(`DELETE FROM vault.secrets WHERE name = 'stripe_sync_skip_until'`)
+          await pool.query(`SELECT vault.create_secret($1, 'stripe_sync_skip_until')`, [
+            String(decision.skipUntilMs),
+          ])
+        } catch (err) {
+          console.warn('Could not write skip_until to vault:', err)
         }
+        const elapsedRounded = Math.round(decision.elapsedSec)
+        const remainingRounded = Math.round(decision.remainingSec)
+        console.log(
+          `Skipping — all streams complete ${elapsedRounded}s ago, next sync in ${remainingRounded}s`
+        )
+        await pool.end()
+        return jsonResponse({
+          skipped: true,
+          message: `All streams complete (${elapsedRounded}s ago)`,
+        })
       }
-      // Interval elapsed — clear state to start a fresh re-sync
-      await pool.query(`DELETE FROM "${safeSchema}"."_sync_state" WHERE sync_id = 'default'`)
-      state = undefined
+      if (decision.action === 'reset') {
+        // Interval elapsed — clear state to start a fresh re-sync
+        await pool.query(`DELETE FROM "${safeSchema}"."_sync_state" WHERE sync_id = 'default'`)
+        state = undefined
+      }
     }
 
     const sourceConfig: SourceConfig = { api_key: stripeKey }

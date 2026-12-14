@@ -160,12 +160,12 @@ export async function runInteractiveWizard(
         'install',
         '--stripe-api-key',
         stripeKey,
-        '--supabase-access-token',
+        '--token',
         accessToken,
-        '--supabase-project-ref',
+        '--project',
         projectRef,
       ]
-      oneLiner = `npx @stripe/sync-engine supabase install --stripe-api-key "$STRIPE_API_KEY" --supabase-access-token "$SUPABASE_ACCESS_TOKEN" --supabase-project-ref ${projectRef}`
+      oneLiner = `npx @stripe/sync-engine supabase install --stripe-api-key "$STRIPE_API_KEY" --token "$SUPABASE_ACCESS_TOKEN" --project ${projectRef}`
     } else {
       const port = await ask('Port', { defaultValue: env.PORT || '3000' })
       commandArgs = ['serve', '--port', port]
