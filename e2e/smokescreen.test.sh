@@ -46,7 +46,7 @@ trap cleanup EXIT
 # ── Build images ────────────────────────────────────────────────────────────
 
 echo "==> Building smokescreen image"
-docker build -t "$SMOKESCREEN_IMAGE" "$REPO_ROOT/docker/smokescreen"
+docker build -t "$SMOKESCREEN_IMAGE" "$REPO_ROOT/e2e/smokescreen"
 
 if $BUILD_ENGINE; then
   echo "==> Building engine image"

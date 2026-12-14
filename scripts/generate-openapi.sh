@@ -75,14 +75,8 @@ pnpm --filter @stripe/sync-engine exec openapi-typescript "$abs_engine_json" -o 
 pnpm --filter @stripe/sync-service exec openapi-typescript "$abs_service_json" -o "$abs_service_dts" &
 wait
 
-# Copy to docs/openapi/ for publishing (CDN/static site)
-mkdir -p docs/openapi
-cp "$engine_json" docs/openapi/engine.json
-cp "$service_json" docs/openapi/service.json
-
 echo "Done:"
 echo "  $engine_json  ($(wc -l < "$engine_json") lines)"
 echo "  $service_json ($(wc -l < "$service_json") lines)"
 echo "  $engine_dts"
 echo "  $service_dts"
-echo "  docs/openapi/ (publishing copy)"

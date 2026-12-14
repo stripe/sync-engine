@@ -106,7 +106,7 @@ services:
     ports:
       - '4873:4873'
     volumes:
-      - ./.verdaccio/config.yaml:/verdaccio/conf/config.yaml
+      - ./e2e/verdaccio/config.yaml:/verdaccio/conf/config.yaml
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://0.0.0.0:4873/-/ping || exit 1']
       interval: 5s

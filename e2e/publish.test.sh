@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
 #
-# E2E test: publish all packages to $STRIPE_NPM_REGISTRY, then verify
-# that `npx @stripe/sync-engine` works from a clean temp directory — exactly
-# as an end-user would install and run the CLI.
-#
-# Works with:
-#   - Verdaccio (local): STRIPE_NPM_REGISTRY=http://localhost:4873
-#   - GitHub Packages (CI): STRIPE_NPM_REGISTRY=https://npm.pkg.github.com
+# E2E test: publish all packages to a local npm registry (Verdaccio), then
+# verify that `npx @stripe/sync-engine` works from a clean temp directory —
+# exactly as an end-user would install and run the CLI.
 #
 # Prerequisites:
-#   - Registry running and STRIPE_NPM_REGISTRY set
+#   - Local Verdaccio running: docker compose --profile npm-registry up -d npm-registry
 #   - All packages built (pnpm build)
-#   - For GitHub Packages: GITHUB_TOKEN set (CI provides this automatically)
 #
 # Usage:
 #   bash e2e/publish.test.sh
+#   NPM_REGISTRY=http://localhost:4873 bash e2e/publish.test.sh
 #
 
 set -euo pipefail
 
-REGISTRY="${STRIPE_NPM_REGISTRY:?Set STRIPE_NPM_REGISTRY (e.g. http://localhost:4873 or https://npm.pkg.github.com)}"
+REGISTRY="${NPM_REGISTRY:-http://localhost:4873}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMPDIR_BASE=$(mktemp -d)
 ENGINE_VERSION=$(node -p "require('$REPO_ROOT/apps/engine/package.json').version")
@@ -38,21 +34,15 @@ echo "Temp dir: $TMPDIR_BASE"
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 1: Auth for GitHub Packages (Verdaccio is anonymous)
+# Step 1: Check local registry
 # ---------------------------------------------------------------------------
-if [[ "$REGISTRY" == *"npm.pkg.github.com"* ]]; then
-  echo "--- Step 1: Configuring GitHub Packages auth ---"
-  echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN:?GITHUB_TOKEN required for GitHub Packages}" >> "$REPO_ROOT/.npmrc"
-  echo "  Auth configured"
-else
-  echo "--- Step 1: Checking registry ---"
-  if ! curl -sf "$REGISTRY/-/ping" > /dev/null 2>&1; then
-    echo "FAIL: Registry not reachable at $REGISTRY"
-    echo "Run: docker compose --profile npm-registry up -d npm-registry"
-    exit 1
-  fi
-  echo "  Registry is up"
+echo "--- Step 1: Checking registry ---"
+if ! curl -sf "$REGISTRY/-/ping" > /dev/null 2>&1; then
+  echo "FAIL: Registry not reachable at $REGISTRY"
+  echo "Run: docker compose --profile npm-registry up -d npm-registry"
+  exit 1
 fi
+echo "  Registry is up"
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -78,12 +68,9 @@ cd "$TMPDIR_BASE"
 mkdir test-npx && cd test-npx
 npm init -y > /dev/null 2>&1
 
-# Point @stripe scope at the registry (npx --registry only sets default, not scoped)
+# Point @stripe scope at the local registry (npx --registry only sets default, not scoped)
 echo "@stripe:registry=$REGISTRY" > .npmrc
-if [[ "$REGISTRY" == *"npm.pkg.github.com"* ]]; then
-  echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
-fi
-echo "  .npmrc: $(cat .npmrc | grep -v authToken)"
+echo "  .npmrc: $(cat .npmrc)"
 
 if VERSION_OUTPUT=$(npx --yes "@stripe/sync-engine@$ENGINE_VERSION" --version 2>&1); then
   echo "  Version: $VERSION_OUTPUT"

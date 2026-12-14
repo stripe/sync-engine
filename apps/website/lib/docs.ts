@@ -39,6 +39,15 @@ export const DOCS_NAV: DocNavSection[] = [
       { title: "Schema & Tables", href: "/docs/schema", slug: ["schema"] },
     ],
   },
+  {
+    title: "Architecture & Internals",
+    items: [
+      { title: "Overview", href: "/docs/architecture", slug: ["architecture"] },
+      { title: "Protocol & interfaces", href: "/docs/protocol", slug: ["protocol"] },
+      { title: "Stripe & Postgres internals", href: "/docs/stripe-postgres-internals", slug: ["stripe-postgres-internals"] },
+      { title: "Repo map & experimental", href: "/docs/internals", slug: ["internals"] },
+    ],
+  },
 ]
 
 const FLAT_NAV: DocNavItem[] = DOCS_NAV.flatMap((section) => section.items)

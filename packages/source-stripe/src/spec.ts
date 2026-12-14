@@ -56,7 +56,7 @@ export const configSchema = z.object({
     .positive()
     .optional()
     .describe(
-      'Override max requests per second (default: auto-derived from API key mode — 20 live, 10 test).'
+      'Override max requests per second (default: auto-derived from API key mode — 50 live, 10 test).'
     ),
 })
 

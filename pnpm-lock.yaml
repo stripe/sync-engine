@@ -497,6 +497,12 @@ importers:
       '@stripe/sync-destination-postgres':
         specifier: workspace:*
         version: link:../packages/destination-postgres
+      '@stripe/sync-destination-redis':
+        specifier: workspace:*
+        version: link:../packages/destination-redis
+      '@stripe/sync-destination-sqlite':
+        specifier: workspace:*
+        version: link:../packages/destination-sqlite
       '@stripe/sync-destination-stripe':
         specifier: workspace:*
         version: link:../packages/destination-stripe
@@ -512,6 +518,9 @@ importers:
       '@stripe/sync-service':
         specifier: workspace:*
         version: link:../apps/service
+      '@stripe/sync-source-metronome':
+        specifier: workspace:*
+        version: link:../packages/source-metronome
       '@stripe/sync-source-postgres':
         specifier: workspace:*
         version: link:../packages/source-postgres
@@ -635,6 +644,10 @@ importers:
       zod:
         specifier: ^4.3.6
         version: 4.3.6
+    devDependencies:
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/node@25.5.0)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.8.1)
 
   packages/destination-stripe:
     dependencies:

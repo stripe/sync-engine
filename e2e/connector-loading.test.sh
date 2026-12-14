@@ -84,12 +84,6 @@ echo "--- Step 2: Installing tarballs into temp project ---"
 cd "$TMPDIR_BASE"
 pnpm init > /dev/null 2>&1
 
-# Disable scoped registry — this test installs from local tarballs only.
-# The repo .npmrc points @stripe to $STRIPE_NPM_REGISTRY which would break
-# resolution in the temp dir. Write a blank .npmrc to override.
-echo "# local tarballs only — no scoped registry" > .npmrc
-unset STRIPE_NPM_REGISTRY 2>/dev/null || true
-
 # The CLI's assertUseEnvProxy throws if a proxy is configured without
 # --use-env-proxy. Either unset the proxy vars or satisfy the assertion.
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy 2>/dev/null || true

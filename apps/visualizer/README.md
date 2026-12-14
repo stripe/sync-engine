@@ -45,4 +45,4 @@ bun run scripts/explorer-harness.ts stop
 
 - SQL bootstrap is preferred for speed and consistency.
 - The build pipeline recreates the artifacts from scratch on each run.
-- The deploy/install dashboard stays in `packages/dashboard`; this package only contains the schema visualizer UI.
+- The deploy/install dashboard stays in `apps/dashboard`; this package only contains the schema visualizer UI.

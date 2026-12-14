@@ -64,7 +64,7 @@ describe('source/destination isolation', () => {
       expect(
         violations,
         `LAYER VIOLATION: Sources must not import destinations.\n` +
-          `See docs/architecture/packages.md\n` +
+          `See specs/architecture/packages.md\n` +
           violations.join('\n')
       ).toHaveLength(0)
     })
@@ -86,7 +86,7 @@ describe('source/destination isolation', () => {
       expect(
         violations,
         `LAYER VIOLATION: Destinations must not import sources.\n` +
-          `See docs/architecture/packages.md\n` +
+          `See specs/architecture/packages.md\n` +
           violations.join('\n')
       ).toHaveLength(0)
     })
@@ -111,7 +111,7 @@ describe('protocol independence', () => {
     expect(
       violations,
       `LAYER VIOLATION: protocol must have zero workspace dependencies.\n` +
-        `See docs/architecture/packages.md\n` +
+        `See specs/architecture/packages.md\n` +
         violations.join('\n')
     ).toHaveLength(0)
   })
@@ -135,7 +135,7 @@ describe('connector package.json dependencies', () => {
         violations,
         `LAYER VIOLATION: Connector ${pkg.name} depends on ${violations.join(', ')}.\n` +
           `Connectors must not depend on engine, service, or state packages.\n` +
-          `See docs/architecture/packages.md`
+          `See specs/architecture/packages.md`
       ).toHaveLength(0)
     })
   }
@@ -151,7 +151,7 @@ describe('service isolation', () => {
       deps.includes('pg'),
       `LAYER VIOLATION: apps/service lists pg as a direct dependency.\n` +
         `Postgres stores should be injected, not imported directly.\n` +
-        `See docs/architecture/packages.md`
+        `See specs/architecture/packages.md`
     ).toBe(false)
   })
 })
@@ -179,7 +179,7 @@ describe('standalone packages', () => {
       expect(
         violations,
         `LAYER VIOLATION: packages/${dir} must have zero workspace dependencies.\n` +
-          `See docs/architecture/packages.md\n` +
+          `See specs/architecture/packages.md\n` +
           violations.join('\n')
       ).toHaveLength(0)
     })
@@ -205,7 +205,7 @@ describe('app layer ordering', () => {
       violations,
       `LAYER VIOLATION: apps/engine must not import from apps/service.\n` +
         `Service depends on engine, not the reverse.\n` +
-        `See docs/architecture/packages.md\n` +
+        `See specs/architecture/packages.md\n` +
         violations.join('\n')
     ).toHaveLength(0)
   })

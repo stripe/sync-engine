@@ -1,6 +1,6 @@
 {
   "name": "@stripe/sync-destination-sqlite",
-  "version": "0.1.0",
+  "version": "0.2.5",
   "private": false,
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "vitest"
+    "test": "vitest run --passWithNoTests"
   },
   "files": [
     "src",
@@ -25,5 +25,8 @@
     "@stripe/sync-logger": "workspace:*",
     "@stripe/sync-protocol": "workspace:*",
     "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
   }
 }
