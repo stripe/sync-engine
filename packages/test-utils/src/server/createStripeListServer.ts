@@ -306,7 +306,15 @@ async function handleList(
         : null
 
     return c.json({
-      data,
+      // V2 exposes ISO timestamps. Storage uses Unix seconds for filtering;
+      // returning those numbers makes the source treat this ascending list as
+      // a V1 newest-first list and incorrectly subdivide after its first page.
+      data: data.map((object) => ({
+        ...object,
+        ...(typeof object.created === 'number' && {
+          created: new Date(object.created * 1000).toISOString(),
+        }),
+      })),
       next_page_url: nextPageUrl,
       previous_page_url: null,
     })

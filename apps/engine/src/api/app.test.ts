@@ -105,6 +105,7 @@ describe('GET /openapi.json', () => {
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.info.title).toBeDefined()
     expect(spec.paths).toBeDefined()
+    expect(spec.paths).not.toHaveProperty('/internal/query')
   })
 
   it('includes all sync operation paths', async () => {
@@ -858,6 +859,16 @@ describe('time_limit and run_id', () => {
   })
 })
 
+describe('POST /internal/query', () => {
+  it('returns 404 for the removed query endpoint', async () => {
+    const app = await createApp(resolver)
+
+    const res = await app.request('/internal/query', jsonBody({ sql: 'SELECT 1' }))
+
+    expect(res.status).toBe(404)
+  })
+})
+
 describe('error handling', () => {
   it('returns 400 when body is missing', async () => {
     const app = await createApp(resolver)
@@ -931,69 +942,6 @@ describe('POST /source_discover', () => {
   it('returns 400 when body is missing', async () => {
     const app = await createApp(resolver)
     const res = await app.request('/source_discover', { method: 'POST' })
-    expect(res.status).toBe(400)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// POST /internal/query
-// ---------------------------------------------------------------------------
-
-describe('POST /internal/query', () => {
-  const dbUrl = process.env.DATABASE_URL!
-
-  it('executes SQL and returns rows and rowCount', async () => {
-    const app = await createApp(resolver)
-    const res = await app.request('/internal/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ connection_string: dbUrl, sql: 'SELECT 1 AS n' }),
-    })
-
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { rows: unknown[]; rowCount: number }
-    expect(body.rows).toEqual([{ n: 1 }])
-    expect(body.rowCount).toBe(1)
-  })
-
-  it('returns 400 with error message for invalid SQL', async () => {
-    const app = await createApp(resolver)
-    const res = await app.request('/internal/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ connection_string: dbUrl, sql: 'NOT VALID SQL' }),
-    })
-
-    expect(res.status).toBe(400)
-    const body = (await res.json()) as { error: string }
-    expect(body.error).toMatch(/syntax error/i)
-  })
-
-  it('connects without SSL when sslmode is absent (no SSL forced)', async () => {
-    // Strip sslmode so the route sees a connection string with no SSL hint.
-    // If the handler incorrectly forced ssl: { rejectUnauthorized: false },
-    // this would fail on a local Postgres that has no SSL configured.
-    const url = new URL(dbUrl)
-    url.searchParams.delete('sslmode')
-
-    const app = await createApp(resolver)
-    const res = await app.request('/internal/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ connection_string: url.toString(), sql: 'SELECT 1' }),
-    })
-
-    expect(res.status).toBe(200)
-  })
-
-  it('returns 400 when required fields are missing', async () => {
-    const app = await createApp(resolver)
-    const res = await app.request('/internal/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ connection_string: 'postgres://localhost/db' }),
-    })
-
     expect(res.status).toBe(400)
   })
 })

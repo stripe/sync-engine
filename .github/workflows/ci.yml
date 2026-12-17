@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, v2]
+    branches: [main, v2, stripe-internal]
   workflow_dispatch:
 
 permissions:
@@ -233,6 +233,7 @@ jobs:
     needs: [test, publish_npm, changes]
     if: >-
       github.event_name == 'push'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v2')
       && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
     steps:
@@ -513,7 +514,19 @@ jobs:
             bash e2e/docker.test.sh "$IMAGE"
           else
             echo "::warning::Docker e2e skipped — STRIPE_API_KEY not available. Running smoke only."
-            docker run --rm "$IMAGE" --version
+            # The image entrypoint starts an HTTP server; --version does not exit.
+            CONTAINER="sync-engine-smoke"
+            trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT
+            docker run -d --name "$CONTAINER" --network host -e PORT=3199 "$IMAGE"
+            for i in $(seq 1 30); do
+              curl -sf --max-time 2 http://localhost:3199/health && break
+              sleep 1
+            done
+            curl -sf --max-time 5 http://localhost:3199/health
+            STATUS=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' \
+              -X POST http://localhost:3199/internal/query \
+              -H 'Content-Type: application/json' -d '{"sql":"SELECT 1"}')
+            [ "$STATUS" = "404" ] || { echo "Expected /internal/query 404, got $STATUS"; exit 1; }
           fi
         env:
           STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
@@ -1018,12 +1031,17 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN_SYNC_ENGINE }}
 
-      - name: Sanitize ref name for Docker tag
+      - name: Select Docker Hub tags
         id: tag
-        run: echo "name=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+        run: |
+          TAGS="${GITHUB_REF_NAME//\//-}"
+          if [ "$GITHUB_REF_NAME" != "stripe-internal" ]; then
+            TAGS="$TAGS latest"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
       - name: Promote built image to Docker Hub
         run: bash scripts/promote-to-dockerhub.sh
         env:
           GHCR_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          DOCKERHUB_TAGS: ${{ steps.tag.outputs.name }} latest
+          DOCKERHUB_TAGS: ${{ steps.tag.outputs.tags }}
