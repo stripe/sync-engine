@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, v2]
+    branches: [main, v2, stripe-internal]
   workflow_dispatch:
 
 permissions:
@@ -233,6 +233,7 @@ jobs:
     needs: [test, publish_npm, changes]
     if: >-
       github.event_name == 'push'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v2')
       && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
     steps:
@@ -1030,12 +1031,17 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN_SYNC_ENGINE }}
 
-      - name: Sanitize ref name for Docker tag
+      - name: Select Docker Hub tags
         id: tag
-        run: echo "name=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+        run: |
+          TAGS="${GITHUB_REF_NAME//\//-}"
+          if [ "$GITHUB_REF_NAME" != "stripe-internal" ]; then
+            TAGS="$TAGS latest"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
       - name: Promote built image to Docker Hub
         run: bash scripts/promote-to-dockerhub.sh
         env:
           GHCR_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          DOCKERHUB_TAGS: ${{ steps.tag.outputs.name }} latest
+          DOCKERHUB_TAGS: ${{ steps.tag.outputs.tags }}

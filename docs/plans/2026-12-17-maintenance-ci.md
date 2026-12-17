@@ -3,6 +3,9 @@
 Keep the production change limited to removing `/internal/query` and updating the
 OCI source label. Repair CI without changing production connector behavior.
 
+- Build and publish images on maintenance-branch pushes. Use the commit and
+  branch tags for Docker Hub, preserving `latest` and public npm releases for the
+  existing release branches.
 - Grant the renamed repository Actions Write access to its existing npm package.
 - Return ISO `created` timestamps from the fake V2 list server. Its database keeps
   Unix seconds for filtering; returning those seconds on the wire incorrectly
