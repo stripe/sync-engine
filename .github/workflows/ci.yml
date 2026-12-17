@@ -513,7 +513,19 @@ jobs:
             bash e2e/docker.test.sh "$IMAGE"
           else
             echo "::warning::Docker e2e skipped — STRIPE_API_KEY not available. Running smoke only."
-            docker run --rm "$IMAGE" --version
+            # The image entrypoint starts an HTTP server; --version does not exit.
+            CONTAINER="sync-engine-smoke"
+            trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT
+            docker run -d --name "$CONTAINER" --network host -e PORT=3199 "$IMAGE"
+            for i in $(seq 1 30); do
+              curl -sf --max-time 2 http://localhost:3199/health && break
+              sleep 1
+            done
+            curl -sf --max-time 5 http://localhost:3199/health
+            STATUS=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' \
+              -X POST http://localhost:3199/internal/query \
+              -H 'Content-Type: application/json' -d '{"sql":"SELECT 1"}')
+            [ "$STATUS" = "404" ] || { echo "Expected /internal/query 404, got $STATUS"; exit 1; }
           fi
         env:
           STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
