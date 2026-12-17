@@ -36,6 +36,7 @@ COPY . ./
 RUN pnpm --filter @stripe/sync-engine deploy --legacy --prod /deploy
 
 FROM node:24-alpine AS engine
+LABEL org.opencontainers.image.source="https://github.com/stripe/sync-engine"
 WORKDIR /app
 
 COPY --from=engine-build /deploy/package.json ./
@@ -74,6 +75,7 @@ COPY . ./
 RUN pnpm --filter @stripe/sync-service deploy --legacy --prod /deploy
 
 FROM node:24 AS service
+LABEL org.opencontainers.image.source="https://github.com/stripe/sync-engine"
 WORKDIR /app
 
 COPY --from=service-build /deploy/package.json ./
