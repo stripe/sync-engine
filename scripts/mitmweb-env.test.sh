@@ -17,7 +17,7 @@ fi
 PASS=0
 FAIL=0
 FETCH_TARGET="https://httpbin.org/get"
-WSS_TARGET="wss://ws.postman-echo.com/raw"
+WSS_TARGET="wss://echo.websocket.org"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -46,7 +46,13 @@ const { HttpsProxyAgent } = require('https-proxy-agent');
 const agent = new HttpsProxyAgent('$MITM_PROXY');
 const ws = new WebSocket('$WSS_TARGET', { agent });
 ws.on('open', () => ws.send('probe'));
-ws.on('message', (d) => { console.log(JSON.stringify({ echo: d.toString() })); ws.close(); process.exit(0); });
+ws.on('message', (d) => {
+  // The echo server sends a greeting before it echoes our probe.
+  if (d.toString() !== 'probe') return;
+  console.log(JSON.stringify({ echo: d.toString() }));
+  ws.close();
+  process.exit(0);
+});
 ws.on('error', (e) => { console.error(e.message); process.exit(1); });
 setTimeout(() => { console.error('timeout'); process.exit(1); }, 12000);
 EOF2
@@ -72,9 +78,8 @@ for runtime in curl node bun; do
   fi
 done
 
-ws_echo=$(grep -o '"echo":\s*"[^"]*"' "$TMP/ws.out" 2>/dev/null | head -1 | cut -d'"' -f4)
-if [ "$ws_echo" = "probe" ]; then
-  echo "PASS: ws WebSocket (echo=$ws_echo)"
+if grep -Fxq '{"echo":"probe"}' "$TMP/ws.out"; then
+  echo "PASS: ws WebSocket (echo=probe)"
   PASS=$((PASS + 1))
 else
   echo "FAIL: ws WebSocket"
