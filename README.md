@@ -1,7 +1,7 @@
 # Stripe Sync Engine
 
 > [!WARNING]
-> Active development is currently happening over in the [sync-engine-fork](https://github.com/stripe/sync-engine-fork) and will eventually be merged into this repository.
+> Active development happens in this repository on the [`dev` branch](https://github.com/stripe/sync-engine/tree/dev).
 >
 > Use at your own risk. This service lacks tight access controls and should only be deployed internally.
 >
