@@ -70,8 +70,8 @@ importers:
         specifier: ^5.8.4
         version: 5.8.4
       stripe:
-        specifier: ^20.3.1
-        version: 20.4.1(@types/node@25.5.2)
+        specifier: ^22.0.0
+        version: 22.0.1(@types/node@25.5.2)
     devDependencies:
       '@types/node':
         specifier: ^25.5.0
@@ -1720,11 +1720,11 @@ packages:
       '@types/node':
         optional: true
 
-  stripe@20.4.1:
-    resolution: {integrity: sha512-axCguHItc8Sxt0HC6aSkdVRPffjYPV7EQqZRb2GkIa8FzWDycE7nHJM19C6xAIynH1Qp1/BHiopSi96jGBxT0w==}
-    engines: {node: '>=16'}
+  stripe@22.0.1:
+    resolution: {integrity: sha512-Yw764pZ6s8Xu4CtUZdD5uWOkw6gc9xzO9OKylCuj1gMhMDLbyGbDtaPNNSFE4mB6njYSHESYIVbF1iIzUfAl2g==}
+    engines: {node: '>=18'}
     peerDependencies:
-      '@types/node': '>=16'
+      '@types/node': '>=18'
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -3377,7 +3377,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.5.2
 
-  stripe@20.4.1(@types/node@25.5.2):
+  stripe@22.0.1(@types/node@25.5.2):
     optionalDependencies:
       '@types/node': 25.5.2
 
