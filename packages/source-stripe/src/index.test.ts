@@ -2618,6 +2618,40 @@ describe('StripeSource', () => {
       expect(states.at(-1)?.source_state.data).toMatchObject({ remaining: [] })
     })
 
+    it('does not move the cursor of a checkpoint it already emitted', async () => {
+      const listFn = vi
+        .fn()
+        .mockResolvedValueOnce({ data: [{ id: 'tax_1' }], has_more: true })
+        .mockResolvedValueOnce({ data: [{ id: 'tax_2' }], has_more: true })
+        .mockResolvedValueOnce({ data: [{ id: 'tax_3' }], has_more: false })
+
+      const registry: Record<string, ResourceConfig> = {
+        tax_id: makeConfig({
+          order: 1,
+          tableName: 'tax_id',
+          supportsCreatedFilter: false,
+          listFn: listFn as ResourceConfig['listFn'],
+        }),
+      }
+
+      const messages = await collect(
+        listApiBackfill({
+          catalog: catalog({ name: 'tax_id' }),
+          state: undefined,
+          registry,
+          client: {} as unknown as StripeClient,
+          accountId: 'acct_test',
+          rateLimiter: async () => 0,
+          ...LIST_BACKFILL_OPTS,
+        })
+      )
+
+      const cursors = messages
+        .filter((m): m is SourceStateMessage => m.type === 'source_state')
+        .flatMap((m) => (m.source_state.data as StreamState).remaining.map((r) => r.cursor))
+      expect(cursors).toEqual(['tax_1', 'tax_2'])
+    })
+
     it('parallel and sequential streams coexist in the same catalog', async () => {
       const parallelListFn = vi.fn().mockResolvedValue({
         data: [{ id: 'cus_1' }],

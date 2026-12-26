@@ -421,7 +421,8 @@ async function* paginateSequential(opts: {
       stream: streamName,
       data: {
         accounted_range: accountedRange,
-        remaining: hasMore ? [range] : [],
+        // A copy, because the next page moves range.cursor
+        remaining: hasMore ? [{ ...range }] : [],
       },
     })
   }
