@@ -168,10 +168,13 @@ export async function* streamingSubdivide<T>(opts: {
     const range = queue.shift()!
     const id = nextId++
     inflightRanges.set(id, range)
+    // Pass a copy: fetchPage moves the cursor as soon as its page arrives, but
+    // checkpoints must keep the old one until the page's records are yielded.
+    const page = fetchPage({ ...range })
     // Attach a no-op catch to prevent unhandled rejection when the generator
     // returns early (e.g. pipeline shutdown via abort signal). The actual error
     // is still available via the original promise stored in the map.
-    const p = fetchPage(range).then((result) => ({ id, result }))
+    const p = page.then((result) => ({ id, result }))
     p.catch(() => {})
     inflight.set(id, p)
     return true

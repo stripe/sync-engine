@@ -341,6 +341,58 @@ describe('streamingSubdivide', () => {
     const allData = events.flatMap((e) => e.data)
     expect(allData).toEqual(['a', 'b'])
   })
+
+  // One record per second in [0, 1000), newest first, 10 per page.
+  async function fetchTenSeconds(range: Range) {
+    const start = toUnixSeconds(range.gte)
+    const end = range.cursor ? Number(range.cursor) : toUnixSeconds(range.lt)
+    const data: number[] = []
+    for (let ts = end - 1; ts >= start && data.length < 10; ts--) data.push(ts)
+    const hasMore = end - data.length > start
+    range.cursor = hasMore ? String(data.at(-1)) : null
+    return { range, data, hasMore, lastObserved: data.at(-1) ?? null }
+  }
+
+  it('resumes from any checkpoint without skipping records', async () => {
+    const seen = new Set<number>()
+    let remaining: Range[] = [{ gte: iso(0), lt: iso(1000), cursor: null }]
+
+    for (let run = 0; remaining.length > 0 && run < 500; run++) {
+      const events = streamingSubdivide<number>({
+        initial: remaining,
+        fetchPage: fetchTenSeconds,
+        concurrency: 8,
+        subdivisionFactor: N,
+      })
+      // Stop after one page, with the other pages fetched but not yielded yet
+      for await (const event of events) {
+        event.data.forEach((ts) => seen.add(ts))
+        remaining = event.remaining
+        break
+      }
+    }
+
+    expect(seen.size).toBe(1000)
+  })
+
+  it('does not change a checkpoint after yielding it', async () => {
+    const events = streamingSubdivide<number>({
+      initial: [
+        { gte: iso(0), lt: iso(100), cursor: null },
+        { gte: iso(100), lt: iso(200), cursor: null },
+        { gte: iso(200), lt: iso(300), cursor: null },
+      ],
+      fetchPage: fetchTenSeconds,
+      concurrency: 1,
+      subdivisionFactor: N,
+    })
+
+    const { value: first } = await events.next()
+    const checkpoint = structuredClone(first!.remaining)
+    await collect(events)
+
+    expect(first!.remaining).toEqual(checkpoint)
+  })
 })
 
 describe('toUnixSeconds / toIso', () => {
